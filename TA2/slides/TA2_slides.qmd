@@ -1,0 +1,1035 @@
+---
+title: "Causal Inference & ML"
+subtitle: |
+  <span class="subtitle-text">TA Session 2</span><span class="subtitle-date">13 Feb 2026</span>
+  <span class="subtitle-topic">Nonlinear panels, nonparametric and semiparametric regression</span>
+author: "Lucia Sauer"
+institute: |
+  <p class="cover-affiliation"><em>Barcelona School of Economics</em><br><em>Data Science for Decision Making</em></p>
+  <p class="cover-contact"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18v14H3z"/><path d="M3 6l9 7 9-7"/></svg> <a href="mailto:lucia.sauer@bse.eu">lucia.sauer@bse.eu</a></p>
+date: "2026-02-13"
+format:
+  revealjs:
+    html-math-method:
+      method: mathjax
+      url: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg-full.js"
+    theme: [default, ../../theme/ci-theme.scss]
+    css: [../../theme/stata-results.css]
+    width: 1280
+    height: 720
+    center: false
+    transition: fade
+    slide-number: true
+    pdf-max-pages-per-slide: 1
+    progress: true
+    controls: true
+    menu: true
+    navigation-mode: linear
+    preview-links: auto
+    footer: ""
+    highlight-style: github
+    code-line-numbers: false
+    title-slide-attributes:
+      data-background-color: "#3A4E50"
+    include-in-header:
+      text: |
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+    include-after-body:
+      text: |
+        <script src="../../theme/print-lazyload-fix.js"></script>
+jupyter: python3
+execute:
+  echo: false
+  warning: false
+editor:
+  render-on-save: true
+---
+
+```{python}
+#| output: false
+import sys
+sys.path.insert(0, "../../theme")
+import bse_style, bse_anim
+_ = bse_style.apply()
+from ci_helpers import *
+
+import warnings
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+from matplotlib.patches import Rectangle
+warnings.filterwarnings("ignore")
+
+# magma palette (theme/bse_style.py): purple → pink → orange
+BLUE, BLUE_L, PLUM, PLUM_L = bse_style.PURPLE, bse_style.PURPLE_MID, bse_style.PINK, bse_style.PINK_LIGHT
+ORANGE, NAVY, IVORY, GRAY = bse_style.ORANGE, bse_style.NAVY, bse_style.IVORY, bse_style.GRAY
+DOT = "#B9B6A8"     # raw data points
+pd.set_option("display.precision", 4)
+
+# Stata's "epan" kernel (variance 1, support |z| < sqrt 5) and the Gaussian kernel
+def k_epan(z):
+    return np.where(np.abs(z) < np.sqrt(5), 0.75 * (1 - z**2 / 5) / np.sqrt(5), 0.0)
+def k_gauss(z):
+    return np.exp(-0.5 * z**2) / np.sqrt(2 * np.pi)
+
+def kde(x, grid, h, K=k_epan):
+    return K((x[None, :] - grid[:, None]) / h).sum(1) / (len(x) * h)
+
+def local_poly(x, y, x0, h, deg, K=k_epan):
+    """Local constant (deg 0) or local linear (deg 1) fit at x0: returns (intercept, slope, weights)."""
+    w = K((x - x0) / h)
+    if deg == 0:
+        return (w * y).sum() / w.sum(), 0.0, w
+    X = np.column_stack([np.ones_like(x), x - x0])
+    b = np.linalg.solve(X.T @ (w[:, None] * X), X.T @ (w * y))
+    return b[0], b[1], w
+
+# Data used by the figures (all computed here from ../data, no external outputs)
+from linearmodels.panel import PanelOLS as _PanelOLS
+_c = pd.read_stata("../data/crime4.dta")
+_c["high_crime"] = (_c["crmrte"] > 0.04).astype(int)
+_lpm = _PanelOLS.from_formula("high_crime ~ 1 + lprbarr + lprbconv + lpolpc + ldensity + lwcon + EntityEffects",
+                              data=_c.set_index(["county", "year"])).fit()
+crime_pred = pd.DataFrame({                         # LPM predictions incl. the county FE (Stata: xbu), S_i
+    "p_lpm": (_lpm.fitted_values["fitted_values"] + _lpm.estimated_effects["estimated_effects"]).values,
+    "county": _c["county"].values,
+    "S": _c.groupby("county")["high_crime"].transform("sum").values})
+price = pd.read_stata("../data/auto.dta")["price"].values.astype(float)
+nlsw = pd.read_stata("../data/nlsw88.dta")[["wage", "tenure", "union", "age"]].dropna(subset=["tenure"]).reset_index(drop=True)
+_grid = np.arange(0, 26.01, 0.25)                   # Stata lpoly default bandwidth: h = 0.9586
+fits = pd.DataFrame({"grid": _grid,
+    "nw_d": [local_poly(nlsw.tenure.values, nlsw.wage.values, g, 0.95859134, 0)[0] for g in _grid],
+    "ll_d": [local_poly(nlsw.tenure.values, nlsw.wage.values, g, 0.95859134, 1)[0] for g in _grid]})
+```
+
+## Outline
+
+::: {.roadmap .outline-cards .four}
+::: {.card .fragment}
+<div class="num">01</div>
+<div class="ttl">Nonlinear models</div>
+
+- LPM with FE
+- Conditional logit
+:::
+::: {.card .plum .fragment}
+<div class="num">02</div>
+<div class="ttl">Density estimation</div>
+
+- Histograms
+- Kernel density
+:::
+::: {.card .orange .fragment}
+<div class="num">03</div>
+<div class="ttl">Nonparametric regression</div>
+
+- Binscatter
+- Nadaraya–Watson
+- Local linear
+:::
+::: {.card .fragment}
+<div class="num">04</div>
+<div class="ttl">Semiparametric regression</div>
+
+- Robinson's estimator
+:::
+:::
+
+# 1. Nonlinear Models {background-color="#3A4E50" .section-divider-centered}
+
+## The Data
+
+- **Dataset:** CRIME4 (Wooldridge)
+- **Panel structure:** 90 counties, $T = 7$ years (1981–1987)
+- **Outcome variable:** binary indicator for high crime rate
+
+$$\text{high\_crime}_{it} = \begin{cases} 1 & \text{if crime rate} > 0.04 \\ 0 & \text{otherwise} \end{cases}$$
+
+- **Key regressors:** `lprbarr` log probability of arrest, `lprbconv` log probability of conviction, `lpolpc` log police per capita, `ldensity` log population density, `lwcon` log construction wage
+
+::: {.key-box}
+<div class="box-title">Research question</div>
+What determines whether a county experiences high crime?
+:::
+
+## Linear Probability Model with FE
+
+::: {.key-box}
+<div class="box-title">Question</div>
+How would you estimate a LPM with county fixed effects?
+:::
+
+**Model:**
+$$\text{high\_crime}_{it} = \alpha_i + X_{it}'\beta + \varepsilon_{it}$$
+
+where:
+
+- $\alpha_i$ = county fixed effect
+- $\beta$ = **marginal effects** (direct interpretation)
+
+**The within transformation gets rid of $\alpha_i$:**
+
+1. Demean: $\;\text{high\_crime}_{it} - \overline{\text{high\_crime}}_{i} = (X_{it} - \bar X_i)'\beta + (\varepsilon_{it} - \bar \varepsilon_i)$
+2. Run the FE regression on the transformed model: $\;\widetilde{\text{high\_crime}}_{it} = \tilde X_{it}'\beta + \tilde \varepsilon_{it}$
+
+## LPM with FE in Stata and Python
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+bcuse crime4, clear
+gen high_crime = (crmrte > 0.04)
+xtset county year
+xtreg high_crime lprbarr lprbconv lpolpc ldensity lwcon, fe vce(cluster county)
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+------------------------------------------------------------------------------
+             |               Robust
+  high_crime | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+     lprbarr |  -.0986152   .0552027    -1.79   0.077    -.2083018    .0110715
+    lprbconv |  -.1296603   .0547453    -2.37   0.020     -.238438   -.0208825
+      lpolpc |   .1653753   .1059631     1.56   0.122    -.0451711    .3759217
+    ldensity |   .3634747    .268818     1.35   0.180    -.1706609    .8976103
+       lwcon |  -.0161854   .0246278    -0.66   0.513    -.0651202    .0327495
+       _cons |   1.188601    .705275     1.69   0.095    -.2127658    2.589967
+""", hl=("lprbarr |", "lprbconv |"), size="xsmall"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+from linearmodels.panel import PanelOLS
+crime = pd.read_stata("../data/crime4.dta")
+crime["high_crime"] = (crime["crmrte"] > 0.04).astype(int)
+crime = crime.set_index(["county", "year"])
+lpm = PanelOLS.from_formula(
+    "high_crime ~ 1 + lprbarr + lprbconv + lpolpc + ldensity + lwcon + EntityEffects", data=crime
+).fit(cov_type="clustered", cluster_entity=True)
+print(lpm.summary.tables[1])
+```
+:::
+
+::: {.fs7}
+A **10%** rise in the arrest probability lowers $P(\text{high crime})$ by $0.0986 \times \ln 1.1 \approx$ **0.9 pp**, for every county.
+:::
+
+## LPM: The Problem
+
+```{python}
+#| output: asis
+p = crime_pred.p_lpm.dropna()
+lo, hi = (p < 0).sum(), (p > 1).sum()
+fig, ax = plt.subplots(figsize=(6.4, 4.1))
+bins = np.arange(-0.6, 1.65, 0.05)
+n_, b_, patches = ax.hist(p, bins=bins, color=BLUE, edgecolor=IVORY)
+for pa, left in zip(patches, b_[:-1]):
+    if left < 0 or left >= 1: pa.set_facecolor(ORANGE)
+ax.axvspan(-0.6, 0, color=ORANGE, alpha=0.08); ax.axvspan(1, 1.65, color=ORANGE, alpha=0.08)
+ax.axvline(0, color=NAVY, lw=1.2); ax.axvline(1, color=NAVY, lw=1.2)
+ax.text(-0.3, n_.max() * 0.9, f"{lo} obs.\n$\\hat P < 0$", ha="center", color=ORANGE, fontsize=13, fontweight="bold")
+ax.text(1.3, n_.max() * 0.9, f"{hi} obs.\n$\\hat P > 1$", ha="center", color=ORANGE, fontsize=13, fontweight="bold")
+ax.set_xlabel(r"LPM fitted probability $\hat\alpha_i + X_{it}'\hat\beta$"); ax.set_ylabel("county-years")
+fig.tight_layout()
+fhtml = fig_html(fig, 400)
+items = ["<b>Predictions outside [0, 1]</b>: " + f"{lo} county-years with $\\hat P < 0$ and {hi} with $\\hat P > 1$.",
+         "<b>Heteroskedasticity</b> (by construction): $\\text{Var}(\\varepsilon_{it} \\mid X_{it}) = P_{it}(1 - P_{it})$ depends on $X_{it}$.",
+         "<b>Constant marginal effects</b> (unrealistic): the same −0.9 pp whether the baseline probability is 5% or 80%.",
+         "<b>Imposed linearity</b> in $X_{it}$."]
+lis = "".join(f'<li class="fragment">{t}</li>' if k else f"<li>{t}</li>" for k, t in enumerate(items))
+html_out(f'<div class="anim-row"><div class="anim-fig" style="flex:0 0 55%">{fhtml}</div>'
+         f'<ol class="anim-steps" style="font-size:0.66em">{lis}</ol></div>')
+```
+
+## Nonlinear Model: Logit with FE
+
+**Model specification:**
+
+$$P(\text{high\_crime}_{it} = 1 \mid X_{it}, \alpha_i) = \Lambda(\alpha_i + X_{it}'\beta) = \frac{\exp(\alpha_i + X_{it}'\beta)}{1 + \exp(\alpha_i + X_{it}'\beta)}$$
+
+where $\Lambda(z) = \frac{\exp(z)}{1 + \exp(z)}$ is the **logistic CDF**.
+
+- Probabilities are **guaranteed** to be in $[0, 1]$
+- Better fit for binary outcomes
+- Non-constant marginal effects
+
+::: {.warn-box style="font-size:0.75em"}
+<div class="box-title">The incidental parameters problem</div>
+
+But estimating $\beta$ and 90 $\alpha_i$ with only $T = 7$ observations creates the **Incidental Parameters Problem**:
+
+- As $N \to \infty$ but $T$ fixed ⇒ $\hat{\beta}$ is **inconsistent**
+- Bias $= O(1/T) \approx 14\%$
+:::
+
+## Solution: Sufficient Statistic
+
+For the logit model, $\;S_i = \sum_{t=1}^T \text{high\_crime}_{it}\;$ is a **sufficient statistic** for $\alpha_i$.
+
+::: {.fragment .fs85}
+**Definition:** $S_i$ is sufficient for $\alpha_i$ if $\;P(\text{high\_crime}_{i1}, \dots, \text{high\_crime}_{iT} \mid S_i, X_i, \beta)\;$ does not depend on $\alpha_i$.
+:::
+
+::: {.fragment .fs85}
+**What this means:** instead of maximizing
+$$L(\beta, \alpha_1, \dots, \alpha_N \mid y, x) = \prod_{i=1}^N \prod_{t=1}^T P(y_{it} \mid \alpha_i, x_i, \beta)$$
+:::
+
+::: {.fragment .fs85}
+maximize the **conditional likelihood**
+$$L_c(\beta \mid y, x, S_1, \dots, S_N) = \prod_{i=1}^N P(y_i \mid S_i, x_i, \beta)$$
+:::
+
+::: {.fragment .key-box}
+<div class="box-title">Result</div>
+
+- $\alpha_i$ **disappears** from the likelihood: we estimate $\beta$ **without** estimating $\alpha_i$
+- $\hat{\beta}$ is **consistent** even with small $T$
+- **Cost:** only counties with $0 < S_i < 7$ contribute (14 of 90)
+:::
+
+## Who contributes to the conditional likelihood?
+
+```{python}
+#| output: asis
+S = crime_pred.groupby("county").S.first().value_counts().reindex(range(8), fill_value=0)
+fig, ax = plt.subplots(figsize=(8.4, 3.9))
+cols = [DOT if k in (0, 7) else BLUE for k in S.index]
+ax.bar(S.index, S.values, color=cols, width=0.75)
+for k, v in S.items():
+    ax.text(k, v + 1, str(v), ha="center", fontsize=12, color=NAVY if k not in (0, 7) else "#777")
+ax.set_xticks(range(8)); ax.set_xlabel(r"$S_i = \sum_t \mathrm{high\_crime}_{it}$  (years with high crime)")
+ax.set_ylabel("counties"); ax.set_ylim(0, 70); ax.grid(axis="x", visible=False)
+ax.text(3.5, 45, "only 14 counties\nchange status", ha="center", color=BLUE, fontsize=13, fontweight="bold")
+ax.text(0, 66, "never high crime:\ndropped", ha="center", va="top", color="#777", fontsize=11)
+fig.tight_layout()
+html_out(fig_html(fig, 400))
+```
+
+::: {.fs75}
+Counties with $S_i = 0$ (never high crime) or $S_i = 7$ (always) carry **no information** on $\beta$ once we condition on $S_i$: they are dropped.
+:::
+
+## Conditional Logit
+
+In Stata, the conditional logit is implemented with `xtlogit, fe`; the option `or` reports the coefficients as odds ratios (ORs):
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+xtlogit high_crime lprbarr lprbconv lpolpc ldensity lwcon, fe or
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+note: multiple positive outcomes within groups encountered.
+note: 76 groups (532 obs) omitted because of all positive or
+      all negative outcomes.
+
+Conditional fixed-effects logistic regression        Number of obs    =     98
+Group variable: county                               Number of groups =     14
+
+                                                     Obs per group:
+                                                                  min =      7
+                                                                  avg =    7.0
+                                                                  max =      7
+
+                                                     LR chi2(5)       =  41.07
+Log likelihood = -19.65931                           Prob > chi2      = 0.0000
+
+------------------------------------------------------------------------------
+  high_crime | Odds ratio   Std. err.      z    P>|z|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+     lprbarr |   .0002134   .0005545    -3.25   0.001     1.31e-06     .034754
+    lprbconv |   .0002248   .0004737    -3.99   0.000     3.61e-06    .0139832
+      lpolpc |   13066.35   33370.65     3.71   0.000     87.54642     1950160
+    ldensity |    5368.49   126504.3     0.36   0.716     4.70e-17    6.13e+23
+       lwcon |   .4321993   2.287885    -0.16   0.874     .0000135     13854.6
+------------------------------------------------------------------------------
+""", hl=("lprbarr |", "lprbconv |", "lpolpc |"), size="xsmall"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+from statsmodels.discrete.conditional_models import ConditionalLogit
+df = crime.reset_index()
+X = df[["lprbarr", "lprbconv", "lpolpc", "ldensity", "lwcon"]]
+clogit = ConditionalLogit(df["high_crime"], X, groups=df["county"]).fit(disp=0)
+print(pd.DataFrame({"Odds ratio": np.exp(clogit.params), "P>|z|": clogit.pvalues}).round(4))
+```
+:::
+
+## Conditional Logit: Results
+
+**Results** (N = 98, 14 counties):
+
+| Variable | Odds Ratio | Interpretation |
+|----------|-----------:|----------------|
+| lprbarr  | 0.0002***  | ↓ reduces odds 99.98% |
+| lprbconv | 0.0002***  | ↓ reduces odds 99.98% |
+| lpolpc   | 13,066***  | ↑ increases odds (!) |
+| ldensity | 5,368      | not significant |
+| lwcon    | 0.432      | not significant |
+
+::: {.fs85}
+**Key findings:**
+
+- **Strong deterrence:** higher arrest/conviction probability dramatically reduces crime odds
+- **Police puzzle:** positive coefficient likely reflects **reverse causality** (crime → hire police)
+- **Sample note:** only 14 "switcher" counties used (76 dropped due to no variation)
+:::
+
+::: {.key-box}
+<span class="b-col">Interpretation</span>: OR $< 1$ decreases the odds, OR $> 1$ increases the odds.
+:::
+
+# 2. Nonparametric Density Estimation {background-color="#3A4E50" .section-divider-centered}
+
+## Histograms
+
+A nonparametric method to estimate the probability density function (PDF):
+$$\hat f(x_0) = \frac{1}{Nh}\sum_{i=1}^N \frac{1}{2}\,\mathbf 1\!\left(\left|\frac{x_i - x_0}{h}\right| < 1\right)$$
+
+**Idea:** count observations in bins, normalize by sample size and bin width. The degree of smoothing is controlled by the **number of bins** or the **bin width** $2h$:
+
+```{python}
+#| output: asis
+s = bse_anim.Steps("hist", figsize=(7.6, 3.5), margins=dict(left=0.1, right=0.97, top=0.9, bottom=0.18))
+ax = s.ax
+for w, col in [(2000, BLUE), (1000, PLUM), (500, ORANGE)]:
+    ax.cla()
+    ax.hist(price, bins=np.arange(3000, 16500, w), density=True, color=col, edgecolor=IVORY, alpha=0.9)
+    ax.plot(price, np.full_like(price, -0.000006), "|", color=NAVY, ms=10, alpha=0.7)
+    ax.set_ylim(-0.000012, 0.00042); ax.set_xlim(2500, 16500)
+    ax.set_title(f"bin width $2h$ = {w:,}", color=col); ax.set_xlabel("car price ($)"); ax.set_ylabel("density")
+    s.snap()
+anim_steps(s, [(0, "<b>Wide bins</b>: smooth but hides the shape (high bias)."),
+               (1, "<b>Medium bins</b>: the right-skew appears."),
+               (2, "<b>Narrow bins</b>: spiky, depends on a few cars (high variance).")],
+           height=310, fig_w=62)
+```
+
+## Histograms in Stata and Python
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+sysuse auto, clear
+histogram price, bin(10)                 // 1. number of bins
+histogram price, width(2000) density     // 2. bin width 2h
+```
+
+<div class="img-row"><img src="figures/stata_hist_bin10.png"><img src="figures/stata_hist_w2000.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+auto = pd.read_stata("../data/auto.dta")           # = sysuse auto
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].hist(auto["price"], bins=10, density=True)                       # 1. number of bins
+axes[1].hist(auto["price"], bins=np.arange(3000, 18000, 2000), density=True)  # 2. bin width
+axes[0].set_title("10 bins"); axes[1].set_title("bin width 2000")
+plt.show()
+```
+:::
+
+## Kernel Density
+
+Smooth, nonparametric estimate of the probability density function:
+$$\hat f(x_0) = \frac{1}{Nh}\sum_{i=1}^N K\!\left(\frac{x_i - x_0}{h}\right)$$
+
+::: {.fs8}
+- Role of $K(\cdot)$: **weighting function** that determines how much each observation $x_i$ contributes to the density estimate at $x_0$
+- Role of $h$: **smoothing parameter** that controls the width of the kernel
+:::
+
+```{python}
+#| output: asis
+grid = np.linspace(1500, 18000, 500)
+sd, iqr = price.std(ddof=1), np.subtract(*np.percentile(price, [75, 25]))
+h0 = 0.9 * min(sd, iqr / 1.349) * len(price) ** -0.2
+ten = np.sort(np.random.default_rng(3).choice(price, 10, replace=False))
+h10 = 1200
+s = bse_anim.Steps("kde", figsize=(7.4, 3.0), margins=dict(left=0.1, right=0.97, top=0.88, bottom=0.2))
+ax = s.ax
+ax.plot(ten, np.zeros_like(ten), "|", color=NAVY, ms=16, mew=2)
+ax.set_xlim(1500, 18000); ax.set_ylim(-0.00001, 1.12 * kde(ten, grid, h10).max()); ax.set_xlabel("car price ($)"); ax.set_ylabel("density")
+ax.set_title(f"illustration: 10 cars, $h$ = {h10:,}", fontsize=12)
+s.snap()
+bumps = [ax.plot(grid, k_epan((xi - grid) / h10) / (len(ten) * h10), color=PLUM, lw=1.4)[0] for xi in ten]
+s.snap()
+ax.plot(grid, kde(ten, grid, h10), color=BLUE, lw=3)
+[b.set_alpha(0.5) for b in bumps]; s.snap()
+anim_steps(s, [(0, "Ten car prices on the axis."),
+               (1, "Each car puts a small <b>bump</b> $K(\\cdot)$ around itself."),
+               (2, "Their (scaled) <b>sum</b> is $\\hat f$.")],
+           height=250, fig_w=62)
+```
+
+## How to choose the optimal $h$?
+
+```{python}
+#| output: asis
+s = bse_anim.Steps("kde_bw", figsize=(6.4, 4.1), margins=dict(left=0.12, right=0.97, top=0.95, bottom=0.14))
+ax = s.ax
+ax.plot(price, np.full_like(price, -0.000008), "|", color=NAVY, ms=12, alpha=0.6)
+ax.set_xlim(1500, 18000); ax.set_ylim(-0.000018, 0.00036); ax.set_xlabel("car price ($)"); ax.set_ylabel("density")
+for hh, col, lab, lw in [(h0, BLUE, f"$h$ = {h0:,.0f} (plug-in)", 3), (h0 / 2, ORANGE, "$h/2$: undersmoothed", 1.8),
+                         (2 * h0, PLUM, "$2h$: oversmoothed", 1.8)]:
+    ax.plot(grid, kde(price, grid, hh), color=col, lw=lw, label=lab)
+    ax.legend(loc="upper right"); s.snap()
+fhtml = s.html(390); plt.close(s.fig)
+box = r'''<div class="key-box" style="font-size:0.66em; margin-top:0">
+<div class="box-title">How to choose optimal h?</div>
+<ul>
+<li>The one that minimizes the MISE. Since we do not know the true density $f$, we assume it is Normal, $f \approx N(\mu, \sigma^2)$.</li>
+<li>Silverman's <b>plug-in</b> solution is the default in Stata:
+$$\hat{h}^* = 1.364 \times \delta \times \min\left(s, \frac{IQR}{1.34}\right) \times N^{-1/5}$$
+For the Epanechnikov kernel:
+$$\hat{h}^* = 0.9 \times \min\left(s, \frac{IQR}{1.34}\right) \times N^{-1/5}$$</li>
+</ul></div>'''
+html_out(f'<div class="anim-row"><div class="anim-fig" style="flex:0 0 52%">{fhtml}</div><div style="flex:1">{box}</div></div>')
+```
+
+::: {.fs7}
+For the 74 car prices: $\hat h^* =$ `{python} f"{h0:,.0f}"` dollars. The **kernel** barely matters, the **bandwidth** does.
+:::
+
+## Kernel Density in Stata and Python
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+kdensity price, kernel(epan)                        // plug-in h
+kdensity price, kernel(epan) bwidth(500) normal     // fixed h, vs N(μ, σ²)
+```
+
+<div class="img-row"><img src="figures/stata_kdensity.png"><img src="figures/stata_kdensity_bw500.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+from statsmodels.nonparametric.kde import KDEUnivariate
+x = auto["price"].astype(float).values
+from scipy import stats
+fig, axes = plt.subplots(1, 2, figsize=(10, 2.8), sharey=True)
+for ax, bw in zip(axes, ["silverman", 500]):
+    kd = KDEUnivariate(x); kd.fit(kernel="epa", bw=bw, fft=False)
+    ax.plot(kd.support, kd.density, label=f"KDE, h = {kd.bw:,.0f}")
+    ax.set_title("plug-in h" if bw == "silverman" else "h = 500 vs Normal")
+axes[1].plot(kd.support, stats.norm.pdf(kd.support, x.mean(), x.std()), label="Normal")
+axes[1].legend(); plt.show()
+```
+:::
+
+# 3. Non Parametric Regression {background-color="#3A4E50" .section-divider-centered}
+
+## Binned Scatter plots
+
+With large $N$ (2,231 women in `nlsw88`), scatter plots become unreadable and we can't see the conditional mean $E[\text{wage} \mid \text{tenure}]$.
+
+```{python}
+#| output: asis
+d = nlsw[nlsw.wage < 30]
+q = pd.qcut(nlsw.tenure.rank(method="first"), 20, labels=False)
+bs = nlsw.groupby(q).agg(t=("tenure", "mean"), w=("wage", "mean"))
+edges = nlsw.groupby(q).tenure.max().values[:-1]
+s = bse_anim.Steps("binscat", figsize=(7.6, 3.9), margins=dict(left=0.09, right=0.97, top=0.95, bottom=0.15))
+ax = s.ax
+ax.scatter(d.tenure, d.wage, s=6, color=DOT, alpha=0.5, lw=0)
+ax.set_xlabel("tenure (years)"); ax.set_ylabel("hourly wage"); ax.set_xlim(-0.5, 26.5); ax.set_ylim(0, 30)
+s.snap()
+vl = [ax.axvline(e, color=BLUE_L, lw=0.8, alpha=0.8) for e in edges]
+s.snap()
+pts = ax.scatter(bs.t, bs.w, s=70, color=BLUE, zorder=5, edgecolor="white")
+s.snap()
+b1, b0 = np.polyfit(nlsw.tenure, nlsw.wage, 1)
+ax.plot([0, 26], [b0, b0 + 26 * b1], color=ORANGE, lw=2.2)
+[v.set_visible(False) for v in vl]; ax.set_ylim(4, 14); ax.collections[0].set_alpha(0.25); s.snap()
+anim_steps(s, [(0, "The raw scatter: impossible to see the conditional mean."),
+               (1, "<b>Step 1</b>: divide tenure into <b>20 bins</b>."),
+               (2, "<b>Step 2–3</b>: compute the mean wage within each bin and plot (mean tenure, mean wage)."),
+               (3, "Zoom in and add the OLS line: is the relation linear?")],
+           height=380, fig_w=64, box="Binscatter steps")
+```
+
+## Binscatter in Stata and Python
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+sysuse nlsw88, clear
+scatter wage tenure
+binscatter wage tenure, nq(20)
+```
+
+<div class="img-row"><img src="figures/scatter_raw.png"><img src="figures/bin_basic.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+nlsw = pd.read_stata("../data/nlsw88.dta").dropna(subset=["tenure"])   # = sysuse nlsw88
+bins = pd.qcut(nlsw["tenure"].rank(method="first"), q=20, labels=False)
+binned = nlsw.groupby(bins)[["tenure", "wage"]].mean()
+fig, axes = plt.subplots(1, 2, figsize=(10, 3.2))
+axes[0].scatter(nlsw["tenure"], nlsw["wage"], s=4); axes[0].set_title("scatter")
+axes[1].scatter(binned["tenure"], binned["wage"]); axes[1].set_title("binscatter, 20 bins")
+plt.show()
+```
+:::
+
+## Controlling for Covariates
+
+**Frisch–Waugh–Lovell (FWL) theorem:**
+
+::: {.fs8}
+1. Regress wage on controls → get residuals $\widetilde{wage}$
+2. Regress tenure on controls → get residuals $\widetilde{tenure}$
+3. Binscatter: plot $\widetilde{wage}$ vs $\widetilde{tenure}$
+:::
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+binscatter wage tenure, controls(age)
+```
+
+<div class="img-one"><img src="figures/bin_basic_controls.png" style="max-height:200px"></div>
+
+### Python
+
+```{python}
+#| echo: true
+import statsmodels.formula.api as smf
+wage_res = smf.ols("wage ~ C(age)", data=nlsw).fit().resid + nlsw["wage"].mean()
+ten_res = smf.ols("tenure ~ C(age)", data=nlsw).fit().resid + nlsw["tenure"].mean()
+bins = pd.qcut(ten_res.rank(method="first"), q=20, labels=False)
+plt.figure(figsize=(5, 2.2))
+plt.scatter(ten_res.groupby(bins).mean(), wage_res.groupby(bins).mean()); plt.show()
+```
+:::
+
+::: {.warn-box style="font-size:0.65em"}
+**Problem:** assumes linearity in the controls. If this is not true → misleading plot.
+:::
+
+## Binscatter by Groups
+
+**Compare relationships across subgroups:**
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+binscatter wage tenure, nq(20) by(union)
+```
+
+<div class="img-one"><img src="figures/bscat_union.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+fig, ax = plt.subplots(figsize=(6.5, 3.2))
+for group, sub in nlsw.dropna(subset=["union"]).groupby("union"):
+    bins = pd.qcut(sub["tenure"].rank(method="first"), q=20, labels=False)
+    b = sub.groupby(bins)[["tenure", "wage"]].mean()
+    ax.scatter(b["tenure"], b["wage"], label=group)
+ax.legend(); plt.show()
+```
+:::
+
+Shows $E(\text{wage} \mid \text{tenure})$ separately by union status: useful for **heterogeneity** analysis.
+
+## Cattaneo et al. (2024)
+
+::: {.warn-box style="font-size:0.8em"}
+<div class="box-title">Traditional binscatter issues</div>
+
+1. Assumes a linear CEF in the controls
+2. **Bin choice matters** (10 vs 20 vs 50 bins)
+3. **No formal inference** (confidence intervals)
+:::
+
+::: {.key-box style="font-size:0.8em"}
+<div class="box-title">`binsreg` improvements</div>
+
+1. Employs semiparametric methods to visualize the CEF
+2. **Data-driven bin selection** (optimal number of bins)
+3. **Confidence intervals** (pointwise or uniform bands)
+:::
+
+```stata
+net install binsreg, from("https://raw.githubusercontent.com/nppackages/binsreg/master/stata")
+binsreg wage tenure age, ci(3 3) cb(3 3)       // bins chosen by the data, CIs and bands
+```
+
+## Kernel regression: Nadaraya–Watson Estimator
+
+- `binscatter` can be seen as using an implicit rectangular (uniform) kernel.
+- Kernel regression replaces it with a smooth weighting function, to obtain a smooth approximation of the CEF:
+
+$$\hat{m}_{NW}(x_0) = \frac{\sum_{i=1}^N K\left(\frac{x_i - x_0}{h}\right) y_i}{\sum_{i=1}^N K\left(\frac{x_i - x_0}{h}\right)}$$
+
+- Points closer to $x_0$ get more weight
+- Can be interpreted as a weighted local average. Equivalent to:
+
+$$\min_{\beta_0}\sum_i (y_i-\beta_0)^2\,K\!\left(\frac{x_i-x_0}{h}\right)$$
+
+## Nadaraya–Watson: step by step
+
+```{python}
+#| output: asis
+x, y = nlsw.tenure.values, nlsw.wage.values
+hv = 2.5
+gx = np.linspace(0, 25, 120)
+curve = np.array([local_poly(x, y, g, hv, 0)[0] for g in gx])
+s = bse_anim.Steps("nw", figsize=(8.2, 4.2), margins=dict(left=0.08, right=0.98, top=0.95, bottom=0.14))
+ax = s.ax
+base = ax.scatter(x, y, s=5, color=DOT, alpha=0.35, lw=0)
+ax.set_xlim(-0.5, 26); ax.set_ylim(0, 22); ax.set_xlabel("tenure (years)"); ax.set_ylabel("hourly wage")
+done = []
+for x0 in [3, 12, 21]:
+    m, _, w = local_poly(x, y, x0, hv, 0)
+    sel = w > 0
+    a = [ax.scatter(x[sel], y[sel], s=6 + 40 * w[sel] / w.max(), color=BLUE, alpha=0.5, lw=0),
+         ax.fill_between(gx, 0, 3.2 * k_epan((gx - x0) / hv) / k_epan(0), color=PLUM, alpha=0.25, lw=0),
+         ax.axvline(x0, color=PLUM, lw=1, ls="--"),
+         ax.scatter([x0], [m], s=160, color=ORANGE, zorder=6, edgecolor="white", lw=1.5)]
+    s.snap()
+    a[0].set_visible(False); a[1].set_visible(False); a[2].set_visible(False)
+    done.append(a[3])
+ax.plot(gx, curve, color=ORANGE, lw=2.8); s.snap()
+anim_steps(s, [(0, "At $x_0 = 3$: weight each woman by $K\\big(\\frac{x_i - x_0}{h}\\big)$ (pink bump). Closer ⇒ bigger weight."),
+               (1, "The fit $\\hat m(x_0)$ is the <b>weighted average</b> of wages (orange dot). Move to $x_0 = 12$."),
+               (2, "... and $x_0 = 21$: fewer observations, noisier average."),
+               (3, "Repeat at every $x_0$: a smooth estimate of the CEF.")],
+           height=420, fig_w=64)
+```
+
+## Bandwidth and Bias–Variance Tradeoff
+
+The choice of $h$ controls the **bias–variance** trade-off:
+
+::: {.fs8}
+- Small $h$: very local averaging → low bias, high variance (overfitting)
+- Large $h$: heavy smoothing → high bias, low variance (underfitting)
+- Intermediate $h$: best compromise
+:::
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+lpoly wage tenure, degree(0) kernel(epan) bwidth(0.65) ci     // degree(0) = Nadaraya-Watson
+lpoly wage tenure, degree(0) kernel(epan) bwidth(5.18) ci
+```
+
+<div class="img-one"><img src="figures/nw_bandwidth_comparison.png" style="max-height:240px"></div>
+
+### Python
+
+```{python}
+#| echo: true
+from statsmodels.nonparametric.kernel_regression import KernelReg
+grid = np.linspace(0, 25, 100)
+fig, axes = plt.subplots(1, 3, figsize=(11, 2.3), sharey=True)
+for ax, h in zip(axes, [0.65, 1.30, 5.18]):
+    nw = KernelReg(nlsw["wage"], nlsw["tenure"], var_type="c", reg_type="lc", bw=[h])  # lc = NW
+    ax.scatter(nlsw["tenure"], nlsw["wage"], s=2, alpha=0.2)
+    ax.plot(grid, nw.fit(grid)[0], lw=2.5); ax.set_title(f"h = {h}"); ax.set_ylim(3, 14)
+plt.show()
+```
+:::
+
+## Choosing optimal $h$: Leave-One-Out Cross Validation
+
+```{python}
+#| output: asis
+tx, ty = np.array([1, 2, 3, 4.]), np.array([2, 3, 2, 5.])
+hs = np.linspace(0.25, 4, 200)
+def cv(h):
+    e = []
+    for i in range(4):
+        m = np.ones(4, bool); m[i] = False
+        w = k_gauss((tx[m] - tx[i]) / h)
+        e.append((ty[i] - (w * ty[m]).sum() / w.sum()) ** 2)
+    return np.mean(e)
+cvs = np.array([cv(h) for h in hs]); hstar = hs[cvs.argmin()]
+fig, ax = plt.subplots(figsize=(5.6, 3.7))
+ax.plot(hs, cvs, color=BLUE, lw=2.6)
+ax.scatter([hstar], [cvs.min()], s=110, color=ORANGE, zorder=5, edgecolor="white")
+ax.annotate(f"$h^* \\approx {hstar:.2f}$", (hstar, cvs.min()), xytext=(hstar + 0.6, cvs.min() + 0.25),
+            fontsize=13, color=ORANGE, arrowprops=dict(arrowstyle="-|>", color=ORANGE))
+ax.set_xlabel("bandwidth $h$"); ax.set_ylabel("CV($h$)"); ax.set_title("toy data, Gaussian kernel", fontsize=13)
+fig.tight_layout()
+fhtml = fig_html(fig, 350)
+steps = ["Toy data: $(x, y) = \\{(1,2), (2,3), (3,2), (4,5)\\}$. Fix a candidate $h$.",
+         "<b>Step 1</b>: remove $(1, 2)$ and estimate $\\hat m_{-1,h}(1)$ using the remaining three points.",
+         "<b>Step 2</b>: prediction error $(2 - \\hat m_{-1,h}(1))^2$.",
+         "<b>Step 3</b>: repeat for all points: $\\;CV(h) = \\frac14 \\sum_{i=1}^4 \\big(y_i - \\hat m_{-i,h}(x_i)\\big)^2$.",
+         "Choose the $h$ that <b>minimizes</b> $CV(h)$."]
+lis = "".join(f'<li class="fragment">{t}</li>' if k else f"<li>{t}</li>" for k, t in enumerate(steps))
+html_out(f'<div class="anim-row"><ol class="anim-steps" style="font-size:0.64em">{lis}</ol>'
+         f'<div class="anim-fig" style="flex:0 0 48%">{fhtml}</div></div>')
+```
+
+::: {.fs7}
+**In practice:** `lpoly` uses a plug-in bandwidth approximating this optimum; `npregress` uses cross-validation.
+:::
+
+## Local Linear Regression
+
+Instead of approximating the function close to $x_0$ with a constant, we approximate it with a **line**. For each $x_0$, solve:
+$$\min_{\beta_0,\beta_1}\sum_i \big(y_i-\beta_0-\beta_1(x_i-x_0)\big)^2K\!\left(\frac{x_i-x_0}{h}\right) \qquad \hat{m}(x_0)=\hat{\beta}_0, \quad \hat{m}'(x_0)=\hat{\beta}_1$$
+
+```{python}
+#| output: asis
+hv = 3.0
+s = bse_anim.Steps("ll", figsize=(8.2, 3.6), margins=dict(left=0.08, right=0.98, top=0.95, bottom=0.15))
+ax = s.ax
+ax.scatter(x, y, s=5, color=DOT, alpha=0.3, lw=0)
+ax.set_xlim(-0.5, 26); ax.set_ylim(2, 15); ax.set_xlabel("tenure (years)"); ax.set_ylabel("hourly wage")
+x0 = 0.0
+m0, _, w = local_poly(x, y, x0, hv, 0)
+m1, b1, _ = local_poly(x, y, x0, hv, 1)
+ww = ax.fill_between(gx, 2, 2 + 3 * k_epan((gx - x0) / hv) / k_epan(0), color=PLUM, alpha=0.25, lw=0)
+nwseg = ax.plot([0, hv * 1.6], [m0, m0], color=ORANGE, lw=3)[0]
+nwdot = ax.scatter([0], [m0], s=140, color=ORANGE, zorder=6, edgecolor="white")
+ax.annotate("NW at the boundary:\nonly women to the right\n⇒ biased upwards", (0.2, m0 + 0.2), xytext=(6, 12.8),
+            fontsize=11.5, color=ORANGE, arrowprops=dict(arrowstyle="-|>", color=ORANGE))
+s.snap()
+llseg = ax.plot([0, hv * 1.6], [m1, m1 + b1 * hv * 1.6], color=BLUE, lw=3)[0]
+lldot = ax.scatter([0], [m1], s=140, color=BLUE, zorder=6, edgecolor="white")
+ax.text(5.3, m1 + b1 * hv * 1.6 - 1.2, "local line: intercept\nat $x_0$ corrects it", fontsize=11.5, color=BLUE)
+s.snap()
+for a in (ww, nwseg, nwdot, llseg, lldot): a.set_visible(False)
+[t.set_visible(False) for t in ax.texts]; [c.set_visible(False) for c in ax.get_children() if type(c).__name__ == "Annotation"]
+ax.plot(fits.grid, fits.nw_d, color=ORANGE, lw=2.2, label="NW (degree 0)")
+ax.plot(fits.grid, fits.ll_d, color=BLUE, lw=2.2, label="local linear (degree 1)")
+ax.legend(loc="upper left"); s.snap()
+anim_steps(s, [(0, "At the <b>boundary</b> $x_0 = 0$, the kernel only sees data on one side. With an upward slope, the local <b>average</b> is too high."),
+               (1, "A local <b>line</b> follows the slope, so its intercept at $x_0$ is (nearly) unbiased."),
+               (2, "Whole curves: similar in the middle, they differ at the <b>edges</b>.")],
+           height=330, fig_w=64)
+```
+
+## Local Linear Regression in Stata and Python
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+lpoly wage tenure, degree(0) kernel(epan) ci     // Nadaraya-Watson
+lpoly wage tenure, degree(1) kernel(epan) ci     // local linear
+```
+
+<div class="img-row"><img src="figures/nw_default.png"><img src="figures/ll_default.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+fig, ax = plt.subplots(figsize=(8, 3.2))
+ax.scatter(nlsw["tenure"], nlsw["wage"], s=2, alpha=0.2, color="grey")
+for reg_type, lab in [("lc", "NW (degree 0)"), ("ll", "local linear (degree 1)")]:
+    kr = KernelReg(nlsw["wage"], nlsw["tenure"], var_type="c", reg_type=reg_type, bw=[0.96])
+    ax.plot(grid, kr.fit(grid)[0], lw=2.5, label=lab)
+ax.set_ylim(3, 14); ax.legend(); plt.show()
+```
+:::
+
+## npregress and Marginal Effects
+
+::: {.fs85}
+1. Allows multiple covariates
+2. Allows inference (SE, VCE, robust)
+3. Allows us to obtain **marginal effects**
+:::
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+npregress kernel wage tenure
+npgraph, title("Local Linear using npregress")
+```
+
+```{python}
+#| output: asis
+txt = r"""
+Local-linear regression                    Number of obs      =          2,231
+Kernel   : epanechnikov                    E(Kernel obs)      =          2,231
+Bandwidth: cross-validation                R-squared          =         0.0383
+------------------------------------------------------------------------------
+        wage |   Estimate
+-------------+----------------------------------------------------------------
+Mean         |
+        wage |   7.731491
+-------------+----------------------------------------------------------------
+Effect       |
+      tenure |   .1859222
+"""
+html_out(f'<div class="img-row" style="align-items:center"><div style="flex:1">{stata_win(txt, hl=("tenure |   .18",), size="xsmall")}</div>'
+         f'<img src="figures/npregress_plot.png" style="max-height:260px"></div>')
+```
+
+### Python
+
+```{python}
+#| echo: true
+def local_linear(x, y, x0, h):          # Epanechnikov kernel, as in Stata
+    z = (x - x0) / h
+    w = np.where(np.abs(z) < np.sqrt(5), 0.75 * (1 - z**2 / 5) / np.sqrt(5), 0)
+    X = np.column_stack([np.ones_like(x), x - x0])
+    return np.linalg.solve(X.T @ (w[:, None] * X), X.T @ (w * y))   # (m(x0), m'(x0))
+
+x, y = nlsw["tenure"].values, nlsw["wage"].values
+h_mean, h_effect = 1.1789, 81.4929       # cross-validated bandwidths reported by npregress
+mean = np.mean([local_linear(x, y, x0, h_mean)[0] for x0 in x])
+effect = np.mean([local_linear(x, y, x0, h_effect)[1] for x0 in x])
+print(f"Mean wage = {mean:.4f}   Average effect of tenure = {effect:.4f}")
+```
+:::
+
+# 4. Semiparametric Regression Models {background-color="#3A4E50" .section-divider-centered}
+
+## Hedonic pricing equation of houses
+
+- **Dataset:** HPRICE3 (Wooldridge)
+- **Outcome variable:** log of house prices
+
+$$\text{lprice}_i = X_i'\beta + \lambda(\text{ldist}_i) + u_i \quad \text{with} \quad E(u_i \mid X_i,\text{ldist}_i)=0$$
+
+- **Key regressors:** `larea` log square footage of house, `lland` log square footage of lot, `rooms` number of rooms, `baths` number of bathrooms, `age` age of the house, `ldist` log distance from house to incinerator (feet)
+
+::: {.key-box style="font-size:0.75em"}
+<div class="box-title">Research question</div>
+What was the effect of a local garbage incinerator on housing prices in North Andover in 1981? House characteristics affect prices approximately **linearly**, but distance may have **nonlinear disamenity effects**.
+:::
+
+## Robinson Difference Estimator (PLM)
+
+*A nonparametric Frisch–Waugh "partialling-out" procedure.*
+
+::: {.fragment .fs75}
+1. Estimate conditional means (kernel):
+$$\hat{E}[\text{lprice} \mid \text{ldist}_i] = \hat{m}_y(\text{ldist}_i) \quad \text{and} \quad \hat{E}[X \mid \text{ldist}_i] = \hat{m}_X(\text{ldist}_i)$$
+:::
+
+::: {.fragment .fs75}
+2. Partial out distance:
+$$\widetilde{\text{lprice}}_i = \text{lprice}_i - \hat{m}_y(\text{ldist}_i) \quad \text{and} \quad \tilde{X}_i = X_i - \hat{m}_X(\text{ldist}_i)$$
+:::
+
+::: {.fragment .fs75}
+3. OLS:
+$$\widetilde{\text{lprice}}_i = \tilde{X}_i'\beta + u_i \quad \Rightarrow \quad \hat{\beta}_{PLM}$$
+:::
+
+::: {.fragment .fs75}
+4. Recover the nonlinear effect:
+$$\hat{\lambda}(\text{ldist}_i)=\hat{m}_y(\text{ldist}_i)-\hat{m}_X(\text{ldist}_i)'\hat{\beta}$$
+:::
+
+::: {.fragment .key-box style="font-size:0.65em"}
+**Idea:** remove distance nonparametrically → estimate $\beta$ with clean variation → reconstruct $\lambda$.
+:::
+
+## Implementation: Parametric Part
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+semipar lprice larea lland rooms baths age if y81==1, ///
+    nonpar(ldist) robust ci title("ldist non parametric") xtitle("ldist") ytitle("{&lambda}(ldist)")
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+                                                       Number of obs =     142
+                                                       R-squared     =  0.6863
+                                                       Adj R-squared =  0.6748
+                                                       Root MSE      =  0.1859
+------------------------------------------------------------------------------
+      lprice | Coefficient  Std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+       larea |   .3266046   .0887429     3.68   0.000     .1511216    .5020876
+       lland |   .0790685   .0316665     2.50   0.014     .0164502    .1416868
+       rooms |   .0265883   .0234204     1.14   0.258    -.0197239    .0729005
+       baths |   .1611466     .04636     3.48   0.001      .069473    .2528202
+         age |  -.0029953   .0009689    -3.09   0.002    -.0049113   -.0010793
+------------------------------------------------------------------------------
+""", hl=("larea |", "baths |", "age |"), size="xsmall", head="Parametric part"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+import statsmodels.api as sm
+house = pd.read_stata("../data/hprice3.dta").query("y81 == 1").reset_index(drop=True)
+X_vars = ["larea", "lland", "rooms", "baths", "age"]
+m_hat, resid = {}, {}
+for v in ["lprice"] + X_vars:          # steps 1-2: kernel regressions on ldist, partial out
+    kr = KernelReg(house[v], house["ldist"], var_type="c", reg_type="ll", bw="cv_ls")
+    m_hat[v] = kr.fit(house["ldist"])[0]
+    resid[v] = house[v] - m_hat[v]
+resid = pd.DataFrame(resid)
+plm = sm.OLS(resid["lprice"], resid[X_vars]).fit(cov_type="HC1")   # step 3: OLS
+print(plm.summary().tables[1])
+```
+:::
+
+::: {.fs65 .muted}
+The Python bandwidths are chosen by cross-validation, so the coefficients differ slightly from `semipar`.
+:::
+
+## Implementation: Nonparametric Part
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+semipar lprice larea lland rooms baths age if y81==1, ///
+    nonpar(ldist) robust ci title("ldist non parametric") xtitle("ldist") ytitle("{&lambda}(ldist)")
+```
+
+<div class="img-one"><img src="figures/semipar.png"></div>
+
+### Python
+
+```{python}
+#| echo: true
+beta = plm.params
+lam_hat = m_hat["lprice"] - sum(m_hat[v] * beta[v] for v in X_vars)      # step 4
+partial = house["lprice"] - house[X_vars] @ beta
+order = np.argsort(house["ldist"].values)
+plt.figure(figsize=(6.5, 3.2))
+plt.scatter(house["ldist"], partial, s=12, alpha=0.6, label="lprice − Xβ")
+plt.plot(house["ldist"].values[order], lam_hat[order], lw=2.5, label="λ(ldist)")
+plt.xlabel("ldist"); plt.legend(); plt.show()
+```
+:::
+
+::: {.fs75}
+$\hat\lambda$ is **fairly flat**: little evidence of a strong distance effect in 1981.
+:::

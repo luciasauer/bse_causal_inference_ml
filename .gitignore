@@ -4,3 +4,16 @@
 *.xlsx
 *.lock
 *.DS_Store
+# Build / run artefacts (not versioned)
+.quarto/
+**/slides/.gitignore
+__pycache__/
+.ipynb_checkpoints/
+*.log
+panel_results.*
+# ...but keep the datasets that the sessions use
+!TA*/data/*.csv
+!TA*/data/*.xlsx
+
+# Problem sets: instructions, solutions, submissions and grades (never public)
+/problem_set/

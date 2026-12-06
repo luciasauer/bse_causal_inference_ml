@@ -1,0 +1,5 @@
+*! BSE slide palette
+sequence 1
+label "bsepink"
+
+set rgb "222 73 104"

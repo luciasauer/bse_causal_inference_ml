@@ -1,0 +1,5 @@
+*! BSE slide palette
+sequence 1
+label "bseplum"
+
+set rgb "140 41 129"

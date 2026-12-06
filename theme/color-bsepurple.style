@@ -1,0 +1,5 @@
+*! BSE slide palette
+sequence 1
+label "bsepurple"
+
+set rgb "59 15 112"

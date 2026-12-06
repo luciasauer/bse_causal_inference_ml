@@ -1,0 +1,5 @@
+*! BSE slide palette
+sequence 1
+label "bseorange"
+
+set rgb "252 137 97"

@@ -1,0 +1,557 @@
+/*-- scss:defaults --*/
+
+// Causal Inference & ML TA theme.
+// Layout, typography and components: the BSE Econometrics TA theme
+// (Econometrics_TA/bse_econometrics/theme/bse-theme.scss).
+// Colours and background: the original Causal Inference decks
+// (ivory page). Cover/dividers in slate #3A4E50, accents from the magma palette.
+
+@import url('https://fonts.googleapis.com/css2?family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&family=Archivo+Black&display=swap');
+
+// ---- Palette ----
+// Sober slate cover + magma accents (matplotlib "magma" colormap).
+$ci-slate:       #3A4E50;   // cover and section dividers
+$ci-blue:        #641A80;   // main accent (magma 0.30, deep purple)
+$ci-blue-light:  #8C2981;   // magma 0.40
+$ci-plum:        #B73779;   // secondary accent (magma 0.50)
+$ci-pink:        #DE4968;   // magma 0.60: cover accents, rules
+$ci-navy:        #2B3A3C;   // headings (dark slate)
+$ci-orange:      #E8693F;   // highlights / warnings (darkened magma 0.75)
+$ci-black:       #0D0D0D;
+$ci-gray:        #E6E4DA;   // warm gray, sits well on ivory
+$ci-ivory:       #FFFFF8;   // slide background
+
+$bse-cover-bg:     $ci-slate;
+$bse-cover-text:   #ffffff;
+$bse-cover-accent: #F4A3B2;
+$bse-display-font: "Archivo Black", "Arial Black", sans-serif;
+
+$body-bg: $ci-ivory;
+$backgroundColor: $ci-ivory;
+$body-color: $ci-black;
+$link-color: $ci-blue;
+$link-color-hover: darken($ci-blue, 12%);
+$selection-bg: rgba($ci-blue, 0.2);
+
+$presentation-heading-color: $ci-navy;
+$presentation-heading-font: "Source Serif 4", Georgia, serif;
+$presentation-heading-font-weight: 600;
+$presentation-font-size-root: 30px;
+$presentation-line-height: 1.45;
+
+$code-block-bg: #F5F4EC;
+$code-block-border-color: $ci-gray;
+
+/*-- scss:rules --*/
+
+// ---- Ivory page everywhere (HTML + PDF) ----
+html, body, .reveal-viewport { background: $ci-ivory; }
+@media print {
+  html, body, .reveal-viewport, .reveal .slides section {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+}
+
+// ---- Neutralise the legacy project theme ----
+// _quarto.yml (used by the original TA1.qmd / TA2.qmd) adds [simple, custom.scss]
+// and Quarto concatenates it with this theme. These rules (more specific, and
+// !important where custom.scss uses !important) undo what would clash.
+.reveal .footer, .reveal .slide-footer { display: none !important; }
+html body .reveal, html body .reveal .slides { background: transparent !important; }
+html body .reveal .slides section { background: transparent !important; }
+html body .reveal .slides p, html body .reveal .slides li {
+  font-size: inherit; line-height: inherit;
+}
+// (code blocks: see "Code blocks" below)
+@media print {
+  html body .reveal .slides p, html body .reveal .slides li { font-size: inherit !important; line-height: inherit !important; }
+  html body .reveal h1 { font-size: 1.6em !important; }
+  html body .reveal h2 { font-size: 1.15em !important; }
+  html body .reveal h3 { font-size: 0.75em !important; }
+  html body .reveal table { font-size: inherit !important; }
+}
+
+// ---- Base typography ----
+.reveal,
+.reveal .slides {
+  font-family: "Source Serif 4", Georgia, serif;
+  color: $ci-black;
+}
+
+.reveal h1, .reveal h2, .reveal h3 {
+  font-family: $bse-display-font;
+  color: $ci-navy;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.reveal h2 {
+  font-size: 1.15em;
+  border-bottom: 3px solid $ci-pink;
+  padding-bottom: 0.25em;
+  margin-bottom: 0.6em;
+  display: block;
+  width: fit-content;
+}
+
+.reveal h3 {
+  color: $ci-blue;
+  font-size: 0.75em;
+}
+
+.reveal ul li::marker { color: $ci-pink; }
+.reveal ol li::marker { color: $ci-navy; font-weight: 700; }
+
+// ---- Title slide ----
+.reveal .slides section#title-slide {
+  text-align: left !important;
+  padding-left: 7% !important;
+  padding-right: 40% !important;
+}
+
+.reveal .slides section#title-slide h1.title {
+  color: $bse-cover-text !important;
+  font-family: $bse-display-font;
+  font-weight: 400;
+  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  font-size: 1.9em;
+  line-height: 1.05;
+  width: fit-content;
+  max-width: 640px !important;
+  white-space: normal !important;
+}
+
+.reveal .slides section#title-slide .subtitle-text {
+  color: $bse-cover-accent !important;
+  font-family: $bse-display-font;
+  font-weight: 400;
+  text-transform: uppercase;
+  font-size: 1.0em;
+  letter-spacing: 0.03em;
+}
+.reveal .slides section#title-slide .subtitle-topic {
+  display: block;
+  color: rgba($bse-cover-text, 0.92) !important;
+  font-style: italic;
+  font-size: 0.62em;
+  margin-top: 0.35em;
+}
+.reveal .slides section#title-slide .subtitle-date {
+  color: rgba($bse-cover-text, 0.85) !important;
+  font-size: 0.55em;
+  letter-spacing: 0.02em;
+  margin-left: 0.6em;
+}
+.reveal .slides section#title-slide .subtitle-date::before {
+  content: "•";
+  margin-right: 0.6em;
+  color: $ci-pink;
+}
+.reveal .slides section#title-slide p.date { display: none; }
+
+.reveal .slides section#title-slide .quarto-title-authors {
+  display: block;
+  margin-top: 0.8em;
+}
+.reveal .slides section#title-slide .quarto-title-author {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.reveal .slides section#title-slide .quarto-title-affiliation { display: none; }
+
+.reveal .slides section#title-slide .cover-affiliation {
+  order: 1;
+  font-size: 0.85em;
+  line-height: 1.3;
+  color: rgba($bse-cover-text, 0.85) !important;
+  font-style: italic;
+  margin: 0;
+}
+.reveal .slides section#title-slide .quarto-title-author-name {
+  order: 2;
+  color: rgba($bse-cover-text, 0.92) !important;
+  text-align: left;
+}
+.reveal .slides section#title-slide .cover-contact {
+  order: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.6em;
+  margin: 0.3em 0 0;
+  color: $bse-cover-accent !important;
+  font-weight: 600;
+}
+.reveal .slides section#title-slide .cover-contact a { color: inherit; text-decoration: none; }
+.reveal .slides section#title-slide .cover-contact a:hover { text-decoration: underline; }
+
+.reveal .slides section#title-slide h1.title::after {
+  content: "";
+  display: block;
+  width: 100%;
+  height: 5px;
+  margin: 0.7em 0 0.5em;
+  background: $ci-pink;
+}
+
+// ---- Links, code ----
+.reveal a { color: $link-color; }
+.reveal a:hover { color: $link-color-hover; }
+
+// ---- Code blocks: one editor-like box, monospace, syntax highlighted ----
+// (the !important rules beat the legacy TA1/custom.scss pulled in by _quarto.yml)
+html body .reveal code {
+  font-family: "JetBrains Mono", "SFMono-Regular", Menlo, monospace !important;
+  background: $code-block-bg;
+  color: $ci-blue;
+  border-radius: 4px !important;
+  padding: 0.08em 0.35em !important;
+  font-size: 0.82em !important;
+  line-height: inherit;
+}
+html body .reveal div.sourceCode {
+  background: transparent !important;
+  border: none !important;
+  border-radius: 0 !important;
+  padding: 0 !important;
+  margin: 0.45em 0 !important;
+  overflow: visible !important;
+  box-shadow: none !important;
+}
+html body .reveal div.sourceCode pre,
+html body .reveal pre.sourceCode,
+html body .reveal pre {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 !important;
+  background: $code-block-bg !important;
+  border: 1px solid #DCD8CB !important;
+  border-left: 5px solid $ci-blue !important;
+  border-radius: 6px !important;
+  box-shadow: none !important;
+  padding: 0.55em 0.9em !important;
+  font-family: "JetBrains Mono", "SFMono-Regular", Menlo, monospace !important;
+  font-size: 17px !important;
+  line-height: 1.5 !important;
+  color: #1F2328;
+  overflow-x: auto;
+  white-space: pre;
+}
+html body .reveal pre.sourceCode.stata,
+html body .reveal div.sourceCode pre.stata { border-left-color: $ci-pink !important; }
+html body .reveal pre code,
+html body .reveal pre.sourceCode code {
+  background: transparent !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
+  font-size: 1em !important;
+  color: inherit;
+  max-height: none;
+  white-space: pre;
+}
+html body .reveal .hljs { background: transparent !important; border-radius: 0 !important; }
+html body .reveal div.sourceCode .code-copy-button { top: 6px; right: 6px; }
+// Python cell output (text) below the code
+html body .reveal .cell-output-stdout pre,
+html body .reveal .cell-output pre {
+  background: #FFFFFF !important;
+  border-left-color: #B9B4A6 !important;
+  font-size: 13px !important;
+  line-height: 1.35 !important;
+}
+html body .reveal .cell-output-stdout pre code { color: #1F2328; }
+@media print {
+  html body .reveal div.sourceCode pre, html body .reveal pre.sourceCode, html body .reveal pre { font-size: 15px !important; }
+  html body .reveal .cell-output-stdout pre, html body .reveal .cell-output pre { font-size: 12px !important; }
+}
+
+// ---- Tabsets (Stata / Python) ----
+.reveal .panel-tabset { margin-top: 0.3em; }
+.reveal .panel-tabset [role="tablist"] {
+  border-bottom: 2px solid $ci-gray; padding: 0; margin: 0 0 0.35em; display: flex; gap: 4px;
+}
+.reveal .panel-tabset [role="tab"] {
+  font-family: $bse-display-font; font-size: 0.5em; text-transform: uppercase; letter-spacing: 0.04em;
+  color: #8A8778; padding: 0.35em 1em; border: none; border-bottom: 3px solid transparent; margin-bottom: -2px;
+}
+.reveal .panel-tabset [role="tab"][aria-selected="true"] { color: $ci-blue; border-bottom-color: $ci-pink; background: transparent; }
+.reveal .panel-tabset [role="tab"]:hover { color: $ci-blue; }
+
+// ---- GitHub repository preview (same as the Econometrics TA deck) ----
+.reveal .browser-mockup {
+  border: 1px solid $ci-gray; border-radius: 10px; overflow: hidden;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12); background: #ffffff;
+}
+.reveal .browser-mockup-bar { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: $ci-gray; }
+.reveal .browser-mockup-bar .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.reveal .browser-mockup-bar .dot-red { background: #FF5F57; }
+.reveal .browser-mockup-bar .dot-yellow { background: #FEBC2E; }
+.reveal .browser-mockup-bar .dot-green { background: #28C840; }
+.reveal .browser-mockup-url {
+  margin-left: 8px; flex: 1; background: #ffffff; border-radius: 6px; padding: 3px 12px;
+  font-family: "JetBrains Mono", Menlo, monospace; font-size: 0.42em; color: $ci-black; text-align: left;
+}
+.reveal .browser-mockup-body { max-height: 430px; overflow-y: auto; cursor: ns-resize; }
+.reveal .browser-mockup-body img { display: block; width: 100%; margin: 0; max-width: none; max-height: none; }
+.reveal .browser-mockup-body::-webkit-scrollbar { width: 10px; }
+.reveal .browser-mockup-body::-webkit-scrollbar-track { background: $ci-gray; }
+.reveal .browser-mockup-body::-webkit-scrollbar-thumb { background: $ci-blue-light; border-radius: 5px; }
+
+// ---- Blockquotes ----
+.reveal blockquote {
+  border-left: 4px solid $ci-blue-light;
+  padding-left: 0.8em;
+  margin-left: 0;
+  background: transparent;
+  font-style: normal;
+  color: $ci-black;
+}
+
+// ---- Step indicator ----
+.reveal .step-indicator { display: flex; align-items: center; gap: 6px; margin: 0.2em 0 0.7em; }
+.reveal .step-indicator .step {
+  width: 30px; height: 30px; min-width: 30px; border-radius: 50%;
+  border: 2px solid $ci-blue; color: $ci-blue;
+  display: flex; align-items: center; justify-content: center;
+  font-family: $bse-display-font; font-size: 0.5em; background: $ci-ivory;
+}
+.reveal .step-indicator .step.active { background: $ci-blue; color: #fff; }
+.reveal .step-indicator .step-line { width: 34px; height: 2px; background: $ci-gray; }
+.reveal .step-indicator .step-label {
+  margin-left: 10px; font-size: 0.55em; color: $ci-blue; font-weight: 600;
+  text-transform: uppercase; letter-spacing: 0.03em;
+}
+
+// ---- Highlighted equation box ----
+.reveal .eq-box-wrap { text-align: center; margin: 0.6em 0; }
+.reveal .eq-box {
+  display: inline-block;
+  border: 2px solid $ci-blue;
+  background-color: rgba($ci-blue, 0.06);
+  border-radius: 10px;
+  padding: 10px 24px;
+}
+.reveal .eq-box.plum { border-color: $ci-plum; background-color: rgba($ci-plum, 0.07); }
+
+// ---- Callouts ----
+.reveal div.callout {
+  border: none !important;
+  border-left: 5px solid $ci-blue !important;
+  border-radius: 6px;
+  box-shadow: none !important;
+  background-color: rgba($ci-blue, 0.06) !important;
+}
+.reveal div.callout .callout-title,
+.reveal div.callout .callout-title p,
+.reveal div.callout .callout-title p strong,
+.reveal div.callout .callout-title h4 {
+  font-family: $bse-display-font;
+  font-weight: 400 !important;
+  color: $ci-blue !important;
+  background-color: transparent !important;
+}
+.reveal div.callout .callout-title svg { vertical-align: -3px; margin-right: 4px; }
+.reveal div.callout.callout-note { border-left-color: $ci-plum !important; background-color: rgba($ci-plum, 0.06) !important; }
+.reveal div.callout.callout-note .callout-title,
+.reveal div.callout.callout-note .callout-title p,
+.reveal div.callout.callout-note .callout-title p strong,
+.reveal div.callout.callout-note .callout-title h4 { color: $ci-plum !important; }
+.reveal div.callout.callout-warning { border-left-color: $ci-orange !important; background-color: rgba($ci-orange, 0.08) !important; }
+.reveal div.callout.callout-warning .callout-title,
+.reveal div.callout.callout-warning .callout-title p,
+.reveal div.callout.callout-warning .callout-title p strong,
+.reveal div.callout.callout-warning .callout-title h4 { color: $ci-orange !important; }
+
+// ---- Section dividers ({background-color="#3A4E50"}) ----
+.reveal .slides section[data-background-color="#3A4E50"] h1,
+.reveal .slides section[data-background-color="#3A4E50"] h2,
+.reveal .slides section[data-background-color="#3A4E50"] li,
+.reveal .slides section[data-background-color="#3A4E50"] p,
+.reveal .slides section[data-background-color="#3A4E50"] li::marker { color: $bse-cover-text; }
+.reveal .slides section[data-background-color="#3A4E50"] h2 { border-bottom-color: $ci-pink; }
+.reveal .slides section[data-background-color="#3A4E50"] strong { color: $bse-cover-accent; }
+.reveal .slides section[data-background-color="#3A4E50"] code { background: rgba(255,255,255,0.15); color: #fff; }
+.reveal .slides section[data-background-color="#3A4E50"] h1::after {
+  content: ""; display: block; width: 90px; height: 5px; margin-top: 0.35em; background: $ci-pink;
+}
+
+.reveal .slides section.section-divider-centered {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  height: 100% !important;
+}
+html.reveal-print .reveal .slides section.section-divider-centered {
+  display: flex !important;
+  flex-direction: column !important;
+  justify-content: center !important;
+  height: 100% !important;
+  top: 0 !important;
+}
+
+// ---- Tables ----
+.reveal table { border-collapse: collapse; font-size: 0.8em; }
+.reveal table th { background-color: $ci-navy; color: #ffffff; font-weight: 600; }
+.reveal table td, .reveal table th { border: 1px solid $ci-gray; padding: 0.4em 0.7em; }
+.reveal table tr:nth-child(even) td { background-color: rgba($ci-gray, 0.55); }
+.reveal table td:first-child, .reveal table th:first-child { white-space: nowrap; }
+.reveal .tight table { margin: 0.2em auto; }
+.reveal .tight table th, .reveal .tight table td { padding: 0.14em 0.6em; }
+.reveal tr.hl td { background: rgba($ci-orange, 0.12) !important; font-weight: 700; }
+
+// Pandas data frames (rendered by Python cells)
+.reveal .cell-output-display table.dataframe { font-size: 0.5em; margin: 0.2em auto; }
+.reveal .cell-output-display table.dataframe th { padding: 0.15em 0.6em; }
+.reveal .cell-output-display table.dataframe td { padding: 0.12em 0.6em; }
+
+// ---- Columns ----
+.reveal .columns { display: flex; gap: 2em; align-items: center; }
+.reveal .column { flex: 1; }
+.reveal .column[style*="width"] { flex: 0 1 auto; }
+
+// ---- Progress / slide number ----
+.reveal .progress { color: $ci-blue; }
+.reveal .slide-number { background: transparent; color: $ci-navy; }
+
+// ---- Font-size helpers (width= and style= clash in Quarto columns) ----
+.reveal .fs55 { font-size: 0.55em; }
+.reveal .fs6  { font-size: 0.6em; }
+.reveal .fs65 { font-size: 0.65em; }
+.reveal .fs7  { font-size: 0.7em; }
+.reveal .fs75 { font-size: 0.75em; }
+.reveal .fs8  { font-size: 0.8em; }
+.reveal .fs85 { font-size: 0.85em; }
+.reveal .muted { color: #777; }
+.reveal .b-col { color: $ci-blue; font-weight: 700; }
+.reveal .p-col { color: $ci-plum; font-weight: 700; }
+.reveal .o-col { color: $ci-orange; font-weight: 700; }
+.reveal .g-col { color: #1E8449; font-weight: 700; }
+.reveal .r-col { color: #C0392B; font-weight: 700; }
+
+// ---- Key-idea boxes ----
+.reveal .key-box, .reveal .plum-box, .reveal .warn-box {
+  border-radius: 6px; padding: 0.45em 0.9em; font-size: 0.7em; margin-top: 0.4em; text-align: left;
+}
+.reveal .key-box  { background: rgba($ci-blue, 0.07);  border-left: 6px solid $ci-blue; }
+.reveal .plum-box { background: rgba($ci-plum, 0.08);  border-left: 6px solid $ci-plum; }
+.reveal .warn-box { background: rgba($ci-orange, 0.10);               border-left: 6px solid $ci-orange; }
+.reveal .key-box p, .reveal .plum-box p, .reveal .warn-box p { margin: 0.15em 0; }
+.reveal .box-title {
+  font-family: $bse-display-font; font-size: 0.85em; text-transform: uppercase;
+  letter-spacing: 0.03em; margin-bottom: 0.25em;
+}
+.reveal .key-box .box-title  { color: $ci-blue; }
+.reveal .plum-box .box-title { color: $ci-plum; }
+.reveal .warn-box .box-title { color: $ci-orange; }
+
+// ---- Animated figure + numbered steps on the right ----
+.reveal .anim-row { display: flex; gap: 22px; align-items: center; margin-top: 0.2em; }
+.reveal .anim-row .anim-fig { min-width: 0; }
+.reveal ol.anim-steps { flex: 1 1 0; margin: 0; padding-left: 1.3em; font-size: 0.6em; line-height: 1.35; text-align: left; }
+.reveal ol.anim-steps li { margin-bottom: 0.6em; }
+.reveal .anim-row .algo-box {
+  flex: 1 1 0; background: rgba($ci-blue, 0.06); border-left: 6px solid $ci-blue; border-radius: 8px;
+  padding: 0.55em 0.9em 0.3em; text-align: left;
+}
+.reveal .algo-box .algo-title {
+  font-family: $bse-display-font; color: $ci-blue; font-size: 0.6em;
+  text-transform: uppercase; letter-spacing: 0.03em; margin-bottom: 0.4em;
+}
+.reveal .algo-box ol.anim-steps { font-size: 0.62em; }
+
+// ---- Roadmap cards (outline slide) ----
+.reveal .roadmap { display: flex; gap: 18px; justify-content: center; align-items: stretch; margin-top: 0.6em; }
+.reveal .roadmap .card {
+  flex: 1 1 0; background: #fff; border: 1px solid $ci-gray; border-radius: 12px;
+  border-top: 6px solid $ci-blue; box-shadow: 0 6px 18px rgba(43, 58, 60, 0.10);
+  padding: 14px 18px; text-align: left;
+}
+.reveal .roadmap .card.plum { border-top-color: $ci-plum; }
+.reveal .roadmap .card.orange { border-top-color: $ci-orange; }
+.reveal .roadmap .card .num { font-family: $bse-display-font; font-size: 0.9em; color: $ci-blue; }
+.reveal .roadmap .card.plum .num { color: $ci-plum; }
+.reveal .roadmap .card.orange .num { color: $ci-orange; }
+.reveal .roadmap .card .ttl { font-family: $bse-display-font; font-size: 0.62em; color: $ci-navy; margin: 4px 0 8px; }
+.reveal .roadmap .card ul { font-size: 0.64em; margin: 0; padding-left: 1.1em; line-height: 1.35; }
+
+// ---- Estimator comparison cards ----
+.reveal .est-cards { display: flex; gap: 14px; justify-content: center; margin-top: 0.4em; }
+.reveal .est-cards .ec {
+  flex: 1 1 0; min-width: 0; border-radius: 10px; padding: 10px 14px; background: #fff; border: 1px solid $ci-gray;
+  box-shadow: 0 4px 14px rgba(43, 58, 60, 0.08); text-align: left; font-size: 0.55em; line-height: 1.35;
+}
+.reveal .est-cards .ec .h { font-family: $bse-display-font; font-size: 1.15em; margin-bottom: 4px; }
+.reveal .est-cards .ec.bad  { border-top: 5px solid #C0392B; }
+.reveal .est-cards .ec.good { border-top: 5px solid #1E8449; }
+.reveal .est-cards .ec.mid  { border-top: 5px solid $ci-orange; }
+.reveal .est-cards .ec pre, .reveal .est-cards .ec pre code { white-space: pre-wrap !important; word-break: break-word; }
+.reveal .est-cards .ec .rho { font-family: "JetBrains Mono", Menlo, monospace; font-size: 1.1em; font-weight: 700; }
+
+// ---- Stata windows side by side / tweaks ----
+.reveal .stata-pair { display: flex; gap: 14px; align-items: flex-start; justify-content: center; }
+.reveal .stata-pair > div { flex: 1 1 0; min-width: 0; }
+.reveal .stata-results .stata-pane-body .bad  { color: #C0392B; font-weight: 700; }
+.reveal .stata-results .stata-pane-body .good { color: #1E8449; font-weight: 700; }
+
+// ---- Command cheat-sheet ----
+.reveal table.cheat { font-size: 0.55em; border-collapse: collapse; margin: 0.2em auto; width: 100%; }
+.reveal table.cheat th { text-align: left; background: transparent; color: $ci-navy; border: none; border-bottom: 1.4px solid #000; padding: 0.2em 0.6em; }
+.reveal table.cheat td { padding: 0.2em 0.6em; border: none; border-bottom: 0.6px solid $ci-gray; vertical-align: top; text-align: left; background: transparent !important; }
+.reveal table.cheat code { font-family: "JetBrains Mono", Menlo, monospace; font-size: 0.95em; }
+
+// ---- Booktabs-style academic table ----
+.reveal table.booktabs {
+  border-collapse: collapse; margin: 0.3em auto; font-size: 0.6em;
+  border-top: 1.6px solid #000; border-bottom: 1.6px solid #000;
+}
+.reveal table.booktabs th, .reveal table.booktabs td {
+  padding: 0.2em 0.8em; border: none; background: transparent !important; color: #000; text-align: right;
+}
+.reveal table.booktabs th:first-child, .reveal table.booktabs td:first-child { text-align: left; }
+.reveal table.booktabs thead th { border-bottom: 0.8px solid #000; font-weight: 700; color: #000 !important; }
+.reveal table.booktabs td.em { color: $ci-blue; font-weight: 700; }
+.reveal table.booktabs tr.sep td { border-top: 0.8px solid #000; }
+.reveal table.booktabs tr.hl td { background: rgba($ci-orange, 0.14) !important; }
+
+// ---- Outline: cards stacked vertically, one row per block (number | title | bullet list) ----
+.reveal .roadmap.outline-cards { flex-direction: column; align-items: stretch; gap: 24px; margin-top: 1.2em; }
+.reveal .roadmap.outline-cards .card {
+  flex: 0 0 auto; display: grid; grid-template-columns: 120px 36% 1fr; align-items: center;
+  border-top: 1px solid $ci-gray; border-left: 10px solid $ci-blue; padding: 18px 36px;
+}
+.reveal .roadmap.outline-cards .card.plum   { border-left-color: $ci-plum;   border-top-color: $ci-gray; }
+.reveal .roadmap.outline-cards .card.orange { border-left-color: $ci-orange; border-top-color: $ci-gray; }
+.reveal .roadmap.outline-cards .card .num { font-size: 1.9em; line-height: 1; opacity: 0.9; }
+.reveal .roadmap.outline-cards .card .ttl { font-size: 1.1em; margin: 0; }
+.reveal .roadmap.outline-cards .card ul { font-size: 0.95em; line-height: 1.5; margin: 0; padding-left: 1.1em; }
+.reveal .roadmap.outline-cards .card ul li { margin: 0.1em 0; color: $ci-navy; }
+.reveal .roadmap.outline-cards.four { gap: 16px; margin-top: 0.8em; }
+.reveal .roadmap.outline-cards.four .card { padding: 14px 36px; }
+.reveal .roadmap.outline-cards.four .card ul { font-size: 0.85em; line-height: 1.4; }
+
+// ---- Panel data models: two cards with mini tables ----
+.reveal .roadmap.models-cards { margin-top: 0.8em; gap: 18px; flex-direction: column; align-items: stretch; }
+.reveal .roadmap.models-cards .card { flex: 0 0 auto; border-top: 1px solid $ci-gray; border-left: 8px solid $ci-blue; }
+.reveal .roadmap.models-cards .card.plum { border-left-color: $ci-plum; border-top-color: $ci-gray; }
+.reveal .roadmap.models-cards .card { padding: 16px 28px; }
+.reveal .roadmap.models-cards .card .num { font-size: 0.8em; letter-spacing: 0.06em; }
+.reveal .roadmap.models-cards .card .ttl { font-size: 0.9em; margin: 4px 0 8px; color: $ci-navy; }
+html body .reveal .roadmap.models-cards table { font-size: 0.82em !important; width: 100%; margin: 0; border-collapse: collapse; }
+.reveal .roadmap.models-cards table thead { display: none; }
+.reveal .roadmap.models-cards table td { border: none; border-bottom: 1px solid $ci-gray; padding: 0.45em 0.3em; background: transparent !important; }
+.reveal .roadmap.models-cards table tr:last-child td { border-bottom: none; }
+.reveal .roadmap.models-cards table td:first-child { width: 24%; }
+.reveal .roadmap.models-cards .card-note {
+  margin-top: 0.5em; font-size: 0.72em; color: $ci-plum; font-style: italic;
+}
+
+// ---- Two images side by side (e.g. Stata graphs inside a tab) ----
+.reveal .img-row { display: flex; gap: 16px; justify-content: center; align-items: flex-start; margin-top: 0.3em; }
+.reveal .img-row img { max-height: 300px; width: auto; max-width: 48%; margin: 0; box-shadow: none; border: none; }
+.reveal .img-one { text-align: center; margin-top: 0.3em; }
+.reveal .img-one img { max-height: 330px; width: auto; margin: 0; box-shadow: none; border: none; }
+// Python figures inside tabs
+.reveal .panel-tabset .cell-output-display img { max-height: 300px; width: auto; margin: 0.2em auto; display: block; }

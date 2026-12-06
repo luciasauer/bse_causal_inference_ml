@@ -1,0 +1,76 @@
+* scheme-bse: Stata graphs that match the BSE causal-inference slides
+* (ivory background, magma accents).  Use:  adopath + "../theme"
+*                                            set scheme bse
+#include s2color
+sequence 1500
+label "BSE slides: magma on ivory"
+
+* ---- backgrounds: same ivory as the slides (#FFFFF8) ----
+color background        "255 255 248"
+color foreground        "255 255 248"
+color graphregion       "255 255 248"
+color graphregion_line  "255 255 248"
+color plotregion        "255 255 248"
+color plotregion_line   "255 255 248"
+color matrix_plotregion "255 255 248"
+color legend            "255 255 248"
+color legend_line       "255 255 248"
+color pboxlabelfill     "255 255 248"
+color filled_text       "255 255 248"
+color box               "255 255 248"
+color mat_label_box     "255 255 248"
+color text_option_fill  "255 255 248"
+
+* ---- text and axes: navy / slate ----
+color heading      "43 58 60"
+color subheading   "58 78 80"
+color axis_title   "43 58 60"
+color tick_label   "58 78 80"
+color key_label    "43 58 60"
+color body         "43 58 60"
+color small_body   "58 78 80"
+color text         "43 58 60"
+color label        "43 58 60"
+color axisline     "58 78 80"
+color tick         "58 78 80"
+color minortick    "58 78 80"
+color major_grid   "232 230 220"
+color minor_grid   "240 238 230"
+linewidth major_grid thin
+yesno draw_major_hgrid yes
+yesno draw_major_vgrid no
+anglestyle vertical_tick horizontal
+yesno extend_axes_low  no
+yesno extend_axes_high no
+
+* ---- series colours: magma ----
+color p1  "59 15 112"
+color p2  "222 73 104"
+color p3  "252 137 97"
+color p4  "140 41 129"
+color p5  "58 78 80"
+color p6  "244 182 194"
+color p7  "59 15 112"
+color p8  "222 73 104"
+color p1line "59 15 112"
+color p2line "222 73 104"
+color p3line "252 137 97"
+color p4line "140 41 129"
+color p1mark "59 15 112"
+color p2mark "222 73 104"
+color p3mark "252 137 97"
+color p4mark "140 41 129"
+color p1bar  "140 41 129"
+color p1barline "255 255 248"
+color histogram      "140 41 129"
+color histogram_line "255 255 248"
+intensity histogram 80
+color ci_area      "244 182 194"
+color ci_arealine  "244 182 194"
+color ci_line      "222 73 104"
+color ci2_area     "244 182 194"
+color ci2_arealine "244 182 194"
+linewidth p1line medthick
+linewidth p2line medthick
+linewidth p3line medthick
+symbolsize p medium

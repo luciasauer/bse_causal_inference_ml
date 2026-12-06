@@ -1,0 +1,1257 @@
+---
+title: "Causal Inference & ML"
+subtitle: |
+  <span class="subtitle-text">TA Session 1</span><span class="subtitle-date">30 Jan 2026</span>
+  <span class="subtitle-topic">Panel data: static and dynamic linear models</span>
+author: "Lucia Sauer"
+institute: |
+  <p class="cover-affiliation"><em>Barcelona School of Economics</em><br><em>Data Science for Decision Making</em></p>
+  <p class="cover-contact"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 5h18v14H3z"/><path d="M3 6l9 7 9-7"/></svg> <a href="mailto:lucia.sauer@bse.eu">lucia.sauer@bse.eu</a></p>
+date: "2026-01-30"
+format:
+  revealjs:
+    html-math-method:
+      method: mathjax
+      url: "https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-svg-full.js"
+    theme: [default, ../../theme/ci-theme.scss]
+    css: [../../theme/stata-results.css]
+    width: 1280
+    height: 720
+    center: false
+    transition: fade
+    slide-number: true
+    pdf-max-pages-per-slide: 1
+    progress: true
+    controls: true
+    menu: true
+    navigation-mode: linear
+    preview-links: auto
+    footer: ""
+    highlight-style: github
+    code-line-numbers: false
+    title-slide-attributes:
+      data-background-color: "#3A4E50"
+    include-in-header:
+      text: |
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+    include-after-body:
+      text: |
+        <script src="../../theme/print-lazyload-fix.js"></script>
+jupyter: python3
+execute:
+  echo: false
+  warning: false
+editor:
+  render-on-save: true
+---
+
+```{python}
+#| output: false
+import sys
+sys.path.insert(0, "../../theme")
+import bse_style
+_ = bse_style.apply()
+from ci_helpers import *
+
+import warnings
+import numpy as np
+import pandas as pd
+import matplotlib.pyplot as plt
+import matplotlib.colors as mcolors
+from matplotlib.patches import Patch, Rectangle, FancyBboxPatch
+import bse_anim
+warnings.filterwarnings("ignore")
+
+# magma palette (theme/bse_style.py): purple → pink → orange
+PURPLE, PURPLE_MID, PINK, PINK_L = bse_style.PURPLE, bse_style.PURPLE_MID, bse_style.PINK, bse_style.PINK_LIGHT
+ORANGE, NAVY, IVORY = bse_style.ORANGE, bse_style.NAVY, bse_style.IVORY
+BLUE, BLUE_L, PLUM, PLUM_L = PURPLE, PURPLE_MID, PINK, PINK_L
+FIRM_CMAP = mcolors.ListedColormap(plt.get_cmap("magma")(np.linspace(0.12, 0.82, 256)))
+pd.set_option("display.precision", 2)
+```
+
+## TA Materials
+
+All the material for the TA sessions (slides and code) is hosted in the [GitHub repository](https://github.com/luciasauer/bse_causal_inference_ml).
+
+::: {.columns style="align-items:flex-start"}
+::: {.column width="56%"}
+<div class="browser-mockup"><div class="browser-mockup-bar"><span class="dot dot-red"></span><span class="dot dot-yellow"></span><span class="dot dot-green"></span><span class="browser-mockup-url">github.com/luciasauer/bse_causal_inference_ml</span></div><div class="browser-mockup-body"><a href="https://github.com/luciasauer/bse_causal_inference_ml" target="_blank"><img src="../../theme/assets/github-repo-full.png"></a></div></div>
+:::
+::: {.column width="42%" .fs75}
+1. Clone the repository:
+
+```bash
+git clone https://github.com/luciasauer/bse_causal_inference_ml.git
+```
+
+2. Install [uv](https://docs.astral.sh/uv/) and the Python packages:
+
+```bash
+uv sync
+```
+
+3. Before each session, `git pull` to get the updated materials.
+
+The TA sessions mainly focus on **Stata**, but examples in **Python** are also provided.
+:::
+:::
+
+## Outline
+
+::: {.roadmap .outline-cards}
+::: {.card .fragment}
+<div class="num">01</div>
+<div class="ttl">Panel data</div>
+
+- What it looks like
+- Why it helps
+:::
+::: {.card .plum .fragment}
+<div class="num">02</div>
+<div class="ttl">Static models</div>
+
+- Pooled OLS
+- Fixed effects
+- Random effects
+- Hausman test
+:::
+::: {.card .orange .fragment}
+<div class="num">03</div>
+<div class="ttl">Dynamic models</div>
+
+- Lagged $y_{i,t-1}$
+- Arellano–Bond
+:::
+:::
+
+## What panel data looks like…
+
+- Panel data consists of observations on multiple **entities** over multiple **time periods**.
+- Each entity is observed at several time points, allowing us to analyze changes over time **within the same entities**.
+
+```{python}
+#| output: asis
+toy = pd.DataFrame({"Entity ID": [1]*3 + [2]*3 + [3]*3, "Time Period": [2000, 2001, 2002]*3,
+                    "Income": [30, 33, 33, 50, 58, 61, 25, 30, 42],
+                    "Gender": ["male"]*3 + ["female"]*6})
+fig, ax = plt.subplots(figsize=(5.6, 4.0))
+cols = [PURPLE, PINK, ORANGE]
+for k, (i, d) in enumerate(toy.groupby("Entity ID")):
+    ax.plot(d["Time Period"], d.Income, "-o", color=cols[k], lw=2.6, ms=9)
+    ax.text(2002.08, d.Income.iloc[-1], f"i = {i}", color=cols[k], va="center", fontsize=13, fontweight="bold")
+ax.set_xticks([2000, 2001, 2002]); ax.set_xlim(1999.8, 2002.4)
+ax.set_xlabel("time $t$"); ax.set_ylabel("income $y_{it}$")
+fig.tight_layout()
+html_out(f'<div class="columns" style="align-items:center"><div class="column" style="width:45%">{booktabs(toy, font=0.62)}</div>'
+         f'<div class="column" style="width:53%">{fig_html(fig, 360)}</div></div>')
+```
+
+## Wide Format Panel Data
+
+- In practice, datasets such as those from the World Bank are typically organized in **wide format**.
+- To perform panel data analysis, we first reshape the data into **long format**, so that each row corresponds to a specific entity and time period.
+
+```{python}
+#| output: asis
+np.random.seed(7)
+countries, years = list("ABCDEFG"), list(range(2000, 2006))
+base_by_country = {c: np.random.uniform(2000, 30000) for c in countries}
+trend_by_year = {y: 1 + 0.03 * (y - years[0]) for y in years}
+wide = pd.DataFrame({"Country": countries})
+for y in years:
+    noise = np.random.normal(loc=0, scale=500, size=len(countries))
+    wide[str(y)] = [base_by_country[c] * trend_by_year[y] + noise[i] for i, c in enumerate(countries)]
+wide[[str(y) for y in years]] = wide[[str(y) for y in years]].round(2)
+html_out(booktabs(wide.head(6), fmt="{:,.2f}", font=0.6))
+```
+
+## Long Format Panel Data
+
+::: {.panel-tabset}
+### Stata
+
+Stata uses the command `reshape` to convert wide format data to long format:
+
+```stata
+gen id = _n
+order id
+reshape long x, i(id) j(year)
+```
+
+### Python
+
+In Python we can use the `melt` function in pandas:
+
+```{python}
+#| echo: true
+long = (
+    wide.melt("Country", var_name="year", value_name="gdp")
+        .assign(year=lambda d: d.year.astype(int))
+        .sort_values(["Country", "year"])
+)
+long.head(4)
+```
+:::
+
+## Types of Panel Data
+
+```{python}
+#| output: asis
+np.random.seed(42)
+N, T = 30, 10
+data_balanced = pd.DataFrame({"Entity_ID": np.repeat(np.arange(1, N + 1), T),
+                              "Time_Period": np.tile(np.arange(2000, 2000 + T), N)})
+drop = np.random.choice(data_balanced.index, size=20, replace=False)
+data_unbalanced = data_balanced.drop(drop)
+
+def presence(df):
+    return (df.assign(present=1)
+              .pivot_table(index="Entity_ID", columns="Time_Period", values="present", fill_value=0)
+              .reindex(index=np.arange(1, N + 1), columns=np.arange(2000, 2000 + T), fill_value=0))
+
+cmap = mcolors.ListedColormap([PINK_L, PURPLE_MID])
+fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), sharey=True)
+for ax, df, ttl in zip(axes, [data_balanced, data_unbalanced], ["Balanced panel", "Unbalanced panel"]):
+    A = presence(df).to_numpy()
+    ax.imshow(A, aspect="auto", cmap=cmap, vmin=0, vmax=1, interpolation="none")
+    ax.set_xticks(range(T)); ax.set_xticklabels(range(2000, 2000 + T), rotation=45, ha="right")
+    ax.set_xticks(np.arange(-0.5, T, 1), minor=True); ax.set_yticks(np.arange(-0.5, N, 1), minor=True)
+    ax.grid(False); ax.grid(which="minor", color=IVORY, lw=0.8); ax.tick_params(which="minor", length=0)
+    ax.set_yticks([]); ax.set_title(ttl, fontsize=14)
+    for s in ax.spines.values(): s.set_visible(False)
+axes[0].set_ylabel("Entity")
+fig.legend(handles=[Patch(color=PURPLE_MID, label="Observed"), Patch(color=PINK_L, label="Missing")],
+           loc="lower center", ncol=2, bbox_to_anchor=(0.5, -0.01))
+fig.tight_layout(rect=(0, 0.06, 1, 1))
+html_out(fig_html(fig, 430))
+```
+
+Useful package in R to plot the panel data structure: `panelView`.
+
+```{python}
+#| output: false
+def panel_grid(n, t, title, figsize):
+    fig, ax = plt.subplots(figsize=figsize)
+    ax.imshow(np.ones((n, t)), aspect="auto", cmap=mcolors.ListedColormap([PURPLE_MID]), interpolation="none")
+    ax.set_title(title, fontsize=14); ax.set_xlabel("Time"); ax.set_ylabel("Entity"); ax.set_yticks([])
+    step = 1 if t <= 12 else 5
+    ax.set_xticks(np.arange(0, t, step))
+    ax.set_xticklabels(np.arange(2000, 2000 + t, step), rotation=45 if step == 1 else 0, ha="right" if step == 1 else "center")
+    ax.set_xticks(np.arange(-0.5, t, 1), minor=True); ax.set_yticks(np.arange(-0.5, n, 1), minor=True)
+    ax.grid(False); ax.grid(which="minor", axis="both" if t <= 30 else "y", color=IVORY, lw=0.6)
+    ax.tick_params(which="minor", length=0)
+    for s in ax.spines.values(): s.set_visible(False)
+    fig.tight_layout()
+    return fig
+```
+
+## Types of Panel Data
+
+Micro panels: large $N = 50$, small $T = 10$
+
+```{python}
+#| output: asis
+html_out(fig_html(panel_grid(50, 10, "Micro Panel", (4.2, 6.4)), 500))
+```
+
+## Types of Panel Data
+
+Macro panels: small $N = 10$, large $T = 50$
+
+```{python}
+#| output: asis
+html_out(fig_html(panel_grid(10, 50, "Macro Panel", (10, 3.0)), 290))
+```
+
+## Why Panel Data?
+
+::: {.key-box style="font-size:0.72em; margin-top:0"}
+<div class="box-title">The problem</div>
+
+OLS requires exogeneity: $E(u_{it} \mid X_{it}) = 0$. When unobserved factors $c_i$ affect $y_{it}$ and are correlated with $X_{it}$, $\;\text{Cov}(X_{it}, c_i) \neq 0$ ⇒ OLS suffers from **Omitted Variable Bias**.
+:::
+
+```{python}
+#| output: asis
+s = bse_anim.Steps("ovb", figsize=(6.2, 3.6), margins=dict(left=0.01, right=0.99, top=0.99, bottom=0.01))
+ax = s.ax; ax.set_xlim(0, 1.3); ax.set_ylim(0.0, 0.85); ax.set_aspect("equal"); ax.axis("off")
+PX, PY, PC = (0.2, 0.25), (1.1, 0.25), (0.65, 0.68)
+xy = edge(ax, PX, PY, BLUE, r=0.09)
+nx = node(ax, *PX, "X", BLUE, r=0.09) + label(ax, PX, "$X_{it}$\nmarket value", dy=0.12)
+ny = node(ax, *PY, "Y", NAVY, r=0.09) + label(ax, PY, "$y_{it}$\ninvestment", dy=0.12)
+cu = edge(ax, PC, PX, GRAY_TXT, dashed=True, r=0.09) + edge(ax, PC, PY, GRAY_TXT, dashed=True, r=0.09)
+nc = node(ax, *PC, "c", GRAY_TXT, dashed=True, r=0.09) + [ax.text(PC[0] + 0.12, PC[1], "$c_i$: management\nquality (unobserved)",
+                                                               ha="left", va="center", fontsize=12, color="#555")]
+x_ = [ax.text(*PC, "✗", ha="center", va="center", fontsize=58, color=PINK, fontweight="bold", zorder=6, **SYM),
+      ax.text(0.65, 0.48, "removed by demeaning\nor first-differencing", ha="center", va="top", fontsize=12, color=PINK)]
+vis(cu + nc + x_, False); s.snap()
+vis(cu + nc); s.snap()
+vis(x_); [a.set_alpha(0.3) for a in cu + nc]; s.snap()
+anim_steps(s, [(0, "We want the effect of $X_{it}$ on $y_{it}$."),
+               (1, "An unobserved, <b>time-invariant</b> $c_i$ drives both: $\\text{Cov}(X_{it}, c_i) \\neq 0$ ⇒ OLS suffers from <b>omitted variable bias</b>."),
+               (2, "One cross-section: we need an instrument. A <b>panel</b> observes each $i$ several times, so we can compare $i$ with itself and <b>remove $c_i$</b>.")],
+           height=400, fig_w=52)
+```
+
+## Panel Data Models
+
+Models designed to handle **unobserved heterogeneity** and **dynamics** over time.
+
+::: {.roadmap .models-cards}
+::: {.card .fragment}
+<div class="num">STATIC</div>
+<div class="ttl">$y_{it} = X_{it}'\beta + c_i + \varepsilon_{it}$</div>
+
+| | $c_i$ |
+|:--|:--|
+| **Pooled OLS** | ignored |
+| **Fixed Effects** | $\text{Cov}(c_i, X_{it}) \neq 0$ allowed |
+| **Random Effects** | needs $\text{Cov}(c_i, X_{it}) = 0$ |
+:::
+::: {.card .plum .fragment}
+<div class="num">DYNAMIC</div>
+<div class="ttl">$y_{it} = \rho\, y_{i,t-1} + X_{it}'\beta + c_i + \varepsilon_{it}$</div>
+
+| | |
+|:--|:--|
+| **Arellano–Bond** | difference GMM |
+| **System GMM** | + equation in levels |
+
+<div class="card-note">When $y_{i,t-1}$ is a regressor, standard FE is biased.</div>
+:::
+:::
+
+# 1. Static and Linear Models {background-color="#3A4E50" .section-divider-centered}
+
+## The Grunfeld Investment Data
+
+We use the classic [**Grunfeld (1958)**](https://www.stata-press.com/data/r18/grunfeld.dta) dataset, which contains annual data on 10 large US manufacturing firms from 1935 to 1954.
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+webuse grunfeld, clear
+list company year invest mvalue kstock time in 1/5
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+     +--------------------------------------------------+
+     | company   year   invest   mvalue   kstock   time |
+     |--------------------------------------------------|
+  1. |       1   1935    317.6   3078.5      2.8      1 |
+  2. |       1   1936    391.8   4661.7     52.6      2 |
+  3. |       1   1937    410.6   5387.1    156.9      3 |
+  4. |       1   1938    257.7   2792.2    209.2      4 |
+  5. |       1   1939    330.8   4313.2    203.4      5 |
+     +--------------------------------------------------+
+"""))
+```
+
+### Python
+
+```{python}
+#| echo: true
+grunfeld = pd.read_stata("../data/grunfeld.dta")
+grunfeld["year"] = grunfeld["year"].dt.year
+grunfeld.head(5)
+```
+:::
+
+## The model
+
+We want to model the investment behavior of firms over time:
+$$invest_{it} = \beta_0 + \beta_1\, mvalue_{i,t-1} + \beta_2\, kstock_{i,t-1} + c_i + \varepsilon_{it}$$
+
+::: {.fs85}
+- $invest_{it}$: investment (current year)
+- $mvalue_{i,t-1}$: market value of the firm (end of previous year)
+- $kstock_{i,t-1}$: capital stock (end of previous year)
+- $c_i$: unobserved time-invariant firm-specific heterogeneity (e.g., management quality, corporate culture, industry position)
+:::
+
+::: {.key-box}
+<div class="box-title">Research question</div>
+How do market value and capital stock affect firm investment?
+:::
+
+## Setting Up the Panel Structure
+
+::: {.panel-tabset}
+### Stata
+
+In Stata, we declare the panel structure using the `xtset` command:
+
+```stata
+xtset company year
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+Panel variable: company (strongly balanced)
+ Time variable: year, 1935 to 1954
+         Delta: 1 year
+""", hl=("strongly balanced",)))
+```
+
+### Python
+
+In Python, we set a MultiIndex with company and year:
+
+```{python}
+#| echo: true
+grunfeld = grunfeld.set_index(["company", "year"])
+grunfeld.head(3)
+```
+:::
+
+::: {.fs8}
+<span class="b-col">Interpretation</span>: we have a *strongly balanced* panel. All 10 firms are observed in all 20 years, giving us $N \times T = 10 \times 20 = 200$ observations.
+:::
+
+## Descriptive Statistics
+
+::: {.panel-tabset}
+### Stata
+
+In Stata we can explore pooled summary statistics with the `summarize` command:
+
+```stata
+summarize invest mvalue kstock
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+    Variable |        Obs        Mean    Std. dev.       Min        Max
+-------------+---------------------------------------------------------
+      invest |        200    145.9583    216.8753        .93     1486.7
+      mvalue |        200    1081.681     1314.47      58.12     6241.7
+      kstock |        200    276.0172    301.1039         .8     2226.3
+"""))
+```
+
+### Python
+
+In Python, we compute the same summary statistics with the `describe` method:
+
+```{python}
+#| echo: true
+grunfeld[["invest", "mvalue", "kstock"]].describe()
+```
+:::
+
+## Sources of variation in Panel Data
+
+A key feature of panel data is that variation comes from 2 sources:
+
+$$\text{between} = \bar{Y}_{i} - \bar{Y} \quad \text{and} \quad \text{within} = Y_{it} - \bar{Y}_i$$
+
+Simplified example with only 3 firms over 3 years:
+
+<table class="booktabs" style="font-size:0.55em">
+<thead>
+<tr><th>company</th><th>year</th><th>$invest_{it}$</th><th>$\overline{invest}_i$</th>
+<th>$invest_{it}-\overline{invest}$</th><th>$invest_{it}-\overline{invest}_i$ (within)</th><th>$\overline{invest}_i-\overline{invest}$ (between)</th></tr>
+</thead>
+<tbody>
+<tr><td>1</td><td>1935</td><td>317.6</td><td>373.33</td><td>60.89</td><td class="em">−55.73</td><td>116.62</td></tr>
+<tr><td>1</td><td>1936</td><td>391.8</td><td>373.33</td><td>135.09</td><td class="em">18.47</td><td>116.62</td></tr>
+<tr><td>1</td><td>1937</td><td>410.6</td><td>373.33</td><td>153.89</td><td class="em">37.27</td><td>116.62</td></tr>
+<tr class="sep"><td>2</td><td>1935</td><td>209.9</td><td>345.03</td><td>−46.81</td><td class="em">−135.13</td><td>88.32</td></tr>
+<tr><td>2</td><td>1936</td><td>355.3</td><td>345.03</td><td>98.59</td><td class="em">10.27</td><td>88.32</td></tr>
+<tr><td>2</td><td>1937</td><td>469.9</td><td>345.03</td><td>213.19</td><td class="em">124.87</td><td>88.32</td></tr>
+<tr class="sep"><td>3</td><td>1935</td><td>33.1</td><td>51.77</td><td>−223.61</td><td class="em">−18.67</td><td>−204.94</td></tr>
+<tr><td>3</td><td>1936</td><td>45.0</td><td>51.77</td><td>−211.71</td><td class="em">−6.77</td><td>−204.94</td></tr>
+<tr><td>3</td><td>1937</td><td>77.2</td><td>51.77</td><td>−179.51</td><td class="em">25.43</td><td>−204.94</td></tr>
+</tbody>
+</table>
+
+## Sources of variation: visually
+
+```{python}
+#| output: asis
+sub = grunfeld.reset_index()
+sub = sub[sub.company <= 3]
+s = bse_anim.Steps("within", figsize=(8.4, 4.3), margins=dict(left=0.1, right=0.83, top=0.95, bottom=0.13))
+ax = s.ax
+cols = [PURPLE, PINK, ORANGE]
+names = {1: "General Motors", 2: "US Steel", 3: "General Electric"}
+gm = sub.invest.mean()
+pts, means, arrows, dem = [], [], [], []
+for k, (i, d) in enumerate(sub.groupby("company")):
+    m = d.invest.mean()
+    pts += ax.plot(d.year, d.invest, "o-", color=cols[k], lw=1.4, ms=5, alpha=0.9)
+    pts.append(ax.text(1954.6, d.invest.iloc[-1], names[i], color=cols[k], fontsize=11.5, va="center", fontweight="bold"))
+    means += ax.plot([1935, 1954], [m, m], color=cols[k], lw=3, ls="--")
+    arrows.append(ax.annotate("", xy=(1934.3, m), xytext=(1934.3, gm),
+                              arrowprops=dict(arrowstyle="-|>", color=cols[k], lw=2.2)))
+    dem += ax.plot(d.year, d.invest - m, "o-", color=cols[k], lw=1.4, ms=5)
+means += ax.plot([1935, 1954], [gm, gm], color=NAVY, lw=1.5)
+means.append(ax.text(1936, gm + 25, r"$\bar y$ (all firms)", color=NAVY, fontsize=12))
+ax.set_xlim(1933.5, 1955); ax.set_xlabel("year"); ax.set_ylabel("investment")
+ax.set_xticks([1935, 1940, 1945, 1950, 1954])
+vis(means + arrows + dem, False); ax.set_ylim(-300, 1550); s.snap()
+vis(means + arrows); s.snap()
+vis(pts + means + arrows, False); vis(dem); ax.axhline(0, color=NAVY, lw=1.5); ax.set_ylim(-350, 950)
+ax.set_ylabel(r"$y_{it} - \bar y_i$"); s.snap()
+anim_steps(s, [(0, "Investment of 3 firms, 1935–1954."),
+               (1, "<b>Between</b>: the firm averages $\\bar y_i$ differ a lot (GM ≫ GE)."),
+               (2, "<b>Within</b>: subtract each firm's own mean. Only the movement over time remains, and every firm is centred at 0.")],
+           height=380, fig_w=64)
+```
+
+## Within and Between Variation
+
+::: {.panel-tabset}
+### Stata
+
+This can be summarized using the `xtsum` command in Stata:
+
+```stata
+xtsum invest mvalue kstock
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+Variable         |      Mean   Std. dev.       Min        Max |    Observations
+-----------------+--------------------------------------------+----------------
+invest   overall |  145.9583   216.8753        .93     1486.7 |     N =     200
+         between |             198.8242     3.0845     608.02 |     n =      10
+         within  |             106.1986  -204.3617   1024.638 |     T =      20
+                 |                                            |
+mvalue   overall |  1081.681    1314.47      58.12     6241.7 |     N =     200
+         between |             1334.917     70.921   4333.845 |     n =      10
+         within  |             340.5421   -459.964   2989.536 |     T =      20
+                 |                                            |
+kstock   overall |  276.0172   301.1039         .8     2226.3 |     N =     200
+         between |             200.9701     5.9415    648.435 |     n =      10
+         within  |             232.6603  -369.6179   1853.882 |     T =      20
+""", hl=("between |", "within  |"), size="xsmall"))
+```
+
+### Python
+
+There is no `xtsum` in pandas, but it takes a few lines:
+
+```{python}
+#| echo: true
+def xtsum(df, var, i="company"):
+    x = df[var]
+    x_bar_i = x.groupby(level=i).transform("mean")
+    return pd.Series({"overall": x.std(),
+                      "between": x.groupby(level=i).mean().std(),
+                      "within": (x - x_bar_i).std()})
+
+pd.DataFrame({v: xtsum(grunfeld, v) for v in ["invest", "mvalue", "kstock"]}).T
+```
+:::
+
+::: {.fs7}
+<span class="b-col">Interpretation</span>:
+
+- For $invest$: between-firm SD (198.8) $>$ within-firm SD (106.2). Most variation is across firms, not within firms over time.
+- This suggests that firm-specific characteristics (captured by $c_i$) are important.
+- Fixed effects exploit only the within variation; random effects use both.
+:::
+
+## Estimation Methods: Pooled OLS
+
+::: {.key-box style="margin-top:0"}
+<div class="box-title">First case</div>
+
+- Pooled OLS ignores unobserved heterogeneity and pools all observations together.
+- It assumes that $c_i = c$ is constant.
+- If $c_i$ is correlated with $mvalue$ or $kstock$, estimates are **biased**.
+:::
+
+::: {.fs7}
+We estimate pooled OLS with robust standard errors because of potential heteroskedasticity:
+:::
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+reg invest mvalue kstock, robust
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+Linear regression                               Number of obs     =        200
+                                                F(2, 197)         =     178.83
+                                                Prob > F          =     0.0000
+                                                R-squared         =     0.8124
+                                                Root MSE          =     94.408
+
+------------------------------------------------------------------------------
+             |               Robust
+      invest | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+      mvalue |   .1155622    .006811    16.97   0.000     .1021304    .1289939
+      kstock |   .2306785   .0488655     4.72   0.000     .1343118    .3270452
+       _cons |  -42.71437    11.5747    -3.69   0.000    -65.54059   -19.88815
+------------------------------------------------------------------------------
+""", hl=("mvalue |", "kstock |"), size="xsmall"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+import statsmodels.formula.api as smf
+pooled = smf.ols("invest ~ mvalue + kstock", data=grunfeld.reset_index()).fit(cov_type="HC1")
+print(pooled.summary().tables[1])
+```
+:::
+
+## Estimation Methods: Fixed Effects (Within Estimator)
+
+::: {.fs8}
+1. We start from the panel data model, where $c_i$ is random, unobserved and allowed to be correlated with $mvalue$ and $kstock$:
+$$invest_{it} = c_i + \beta_1\, mvalue_{i,t-1} + \beta_2\, kstock_{i,t-1} + \varepsilon_{it}$$
+2. Fixed Effects removes $c_i$ by comparing each unit **to itself over time**:
+$$invest_{it} - \overline{invest}_i = \beta_1 (mvalue_{i,t-1} - \overline{mvalue}_i) + \beta_2 (kstock_{i,t-1} - \overline{kstock}_i) + (\varepsilon_{it} - \bar{\varepsilon}_i)$$
+3. Apply OLS to the demeaned variables.
+:::
+
+<div style="text-align:center"><img src="figures/fe_meme.png" style="width:24%"></div>
+
+## Fixed Effects: what demeaning does
+
+```{python}
+#| output: asis
+g = grunfeld.reset_index()
+g["inv_dm"] = g.invest - g.groupby("company").invest.transform("mean")
+g["mv_dm"] = g.mvalue - g.groupby("company").mvalue.transform("mean")
+b_fe = (g.inv_dm * g.mv_dm).sum() / (g.mv_dm ** 2).sum()
+s = bse_anim.Steps("fe", figsize=(9.2, 4.2), ncols=2, margins=dict(left=0.08, right=0.98, top=0.9, bottom=0.14, wspace=0.28))
+a1, a2 = s.ax
+fcols = [FIRM_CMAP(k / 9) for k in range(10)]
+for k, (i, d) in enumerate(g.groupby("company")):
+    a1.scatter(d.mvalue, d.invest, s=16, color=fcols[k], alpha=0.85)
+    a2.scatter(d.mv_dm, d.inv_dm, s=16, color=fcols[k], alpha=0.85)
+a1.set_title("raw data: 10 firms", fontsize=13); a1.set_xlabel("mvalue"); a1.set_ylabel("invest")
+a2.set_title("demeaned: $\\tilde y_{it}$ vs $\\tilde x_{it}$", fontsize=13); a2.set_xlabel("mvalue − firm mean"); a2.set_ylabel("invest − firm mean")
+xx = np.linspace(g.mv_dm.min(), g.mv_dm.max(), 10)
+fl = a2.plot(xx, b_fe * xx, color=NAVY, lw=2.6)
+a2.axhline(0, color="#999", lw=0.8); a2.axvline(0, color="#999", lw=0.8)
+a2.set_visible(False); s.snap()
+a2.set_visible(True); vis(fl, False); s.snap()
+vis(fl); s.snap()
+anim_steps(s, [(0, "Start from $y_{it} = c_i + X_{it}'\\beta + \\varepsilon_{it}$, with $c_i$ allowed to be correlated with $X_{it}$."),
+               (1, "Subtract firm means: $\\;y_{it}-\\bar y_i = (X_{it}-\\bar X_i)'\\beta + (\\varepsilon_{it}-\\bar\\varepsilon_i)$. <b>$c_i$ is gone.</b>"),
+               (2, "Run OLS on the demeaned data. Each firm is compared <b>with itself</b> over time.")],
+           height=360, fig_w=62)
+```
+
+## Estimation Methods: Fixed Effects (Within Estimator)
+
+::: {.panel-tabset}
+### Stata
+
+All these steps are done automatically in Stata with the `xtreg, fe` command:
+
+```stata
+xtreg invest mvalue kstock, fe robust
+```
+
+We can also estimate FE with the dummy-variable approach (LSDV):
+
+```stata
+reg invest mvalue kstock i.company, vce(cluster company)
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+--------------------------------------
+    Variable |  FE_iid       LSDV     
+-------------+------------------------
+      mvalue |    0.1101      0.1101  
+      kstock |    0.3101      0.3101  
+--------------------------------------
+""", head="Within vs LSDV: same coefficients"))
+```
+
+### Python
+
+To implement the FE within estimator in Python, we use the `linearmodels.panel` package:
+
+```{python}
+#| echo: true
+from linearmodels.panel import PanelOLS
+fe_model = PanelOLS.from_formula(
+    "invest ~ 1 + mvalue + kstock + EntityEffects", data=grunfeld
+)
+fe_results = fe_model.fit(cov_type="clustered", cluster_entity=True)
+print(fe_results.summary.tables[1])
+
+# same β: dummy-variable regression (LSDV)
+lsdv = smf.ols("invest ~ mvalue + kstock + C(company)", data=grunfeld.reset_index()).fit(
+    cov_type="cluster", cov_kwds={"groups": grunfeld.reset_index()["company"]})
+print(lsdv.params[["mvalue", "kstock"]].round(4))
+```
+:::
+
+## Interpretation of Fixed Effects Results
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+Fixed-effects (within) regression               Number of obs     =        200
+Group variable: company                         Number of groups  =         10
+
+R-squared:                                      Obs per group:
+     Within  = 0.7668                                         min =         20
+     Between = 0.8194                                         avg =       20.0
+     Overall = 0.8060                                         max =         20
+
+                                                F(2, 9)           =      28.31
+corr(u_i, Xb) = -0.1517                         Prob > F          =     0.0001
+
+                               (Std. err. adjusted for 10 clusters in company)
+------------------------------------------------------------------------------
+             |               Robust
+      invest | Coefficient  std. err.      t    P>|t|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+      mvalue |   .1101238   .0151945     7.25   0.000     .0757515    .1444961
+      kstock |   .3100653   .0527518     5.88   0.000     .1907325    .4293981
+       _cons |  -58.74393   27.60286    -2.13   0.062    -121.1859    3.698079
+-------------+----------------------------------------------------------------
+     sigma_u |  85.732501
+     sigma_e |  52.767964
+         rho |  .72525012   (fraction of variance due to u_i)
+------------------------------------------------------------------------------
+""", hl=("mvalue |", "kstock |"), size="xsmall"))
+```
+
+::: {.fs75}
+- $mvalue$: a \$1 million increase in market value is associated with a \$0.11 million increase in investment.
+- $kstock$: a \$1 million increase in capital stock is associated with a \$0.31 million increase in investment.
+:::
+
+## Estimation Methods: Random Effects Model
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+xtreg invest mvalue kstock, re robust
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+Random-effects GLS regression                   Number of obs     =        200
+Group variable: company                         Number of groups  =         10
+
+R-squared:                                      Obs per group:
+     Within  = 0.7668                                         min =         20
+     Between = 0.8196                                         avg =       20.0
+     Overall = 0.8061                                         max =         20
+
+                                                Wald chi2(2)      =      70.13
+corr(u_i, X) = 0 (assumed)                      Prob > chi2       =     0.0000
+
+                               (Std. err. adjusted for 10 clusters in company)
+------------------------------------------------------------------------------
+             |               Robust
+      invest | Coefficient  std. err.      z    P>|z|     [95% conf. interval]
+-------------+----------------------------------------------------------------
+      mvalue |   .1097811   .0137557     7.98   0.000     .0828206    .1367417
+      kstock |    .308113   .0549728     5.60   0.000     .2003683    .4158576
+       _cons |  -57.83441   24.84323    -2.33   0.020    -106.5262   -9.142576
+-------------+----------------------------------------------------------------
+     sigma_u |   84.20095
+     sigma_e |  52.767964
+         rho |  .71800838   (fraction of variance due to u_i)
+------------------------------------------------------------------------------
+""", hl=("mvalue |", "kstock |"), size="xsmall"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+from linearmodels.panel import RandomEffects
+re_results = RandomEffects.from_formula("invest ~ 1 + mvalue + kstock", data=grunfeld).fit(
+    cov_type="clustered", cluster_entity=True)
+print(re_results.summary.tables[1])
+print(f"theta = {re_results.theta.iloc[0, 0]:.3f}")
+```
+:::
+
+::: {.fs75}
+- RE assumes $\text{Cov}(c_i, X_{it}) = 0$.
+- The Hausman test will help us choose between FE and RE.
+:::
+
+## Fixed Effects vs. Random Effects: The Hausman Test
+
+The Hausman test compares the FE and RE estimators:
+
+$$\begin{aligned}
+H_0 &: \ \operatorname{Cov}(c_i, X_{it}) = 0
+      && \text{(both estimators are consistent, RE is more efficient)} \\
+H_A &: \ \operatorname{Cov}(c_i, X_{it}) \neq 0
+      && \text{(only FE is consistent)}
+\end{aligned}$$
+
+Statistic:
+
+::: {.eq-box-wrap style="font-size:0.85em"}
+::: {.eq-box}
+$$H = (\hat{\beta}_{RE} - \hat{\beta}_{FE})' \big[\operatorname{Var}(\hat{\beta}_{FE}) - \operatorname{Var}(\hat{\beta}_{RE})\big]^{-1} (\hat{\beta}_{RE} - \hat{\beta}_{FE})$$
+:::
+:::
+
+This statistic follows a chi-squared distribution under the null hypothesis and RE1–RE3.
+
+- If $H$ is large, there is a statistical difference between the two estimators, and we reject $H_0$ in favor of **FE**.
+- If $H$ is small, we fail to reject $H_0$ and prefer **RE** for efficiency.
+
+## The Hausman Test in Stata
+
+::: {.panel-tabset}
+### Stata
+
+In Stata, we can perform the Hausman test with the `hausman` command:
+
+```stata
+* 1. Estimate and store the FE model
+quietly xtreg invest mvalue kstock, fe
+estimates store FE
+* 2. Estimate and store the RE model
+quietly xtreg invest mvalue kstock, re
+estimates store RE
+* 3. Run the Hausman test
+hausman FE RE, sigmamore
+```
+
+### Python
+
+`linearmodels` has no `hausman` command, so we compute $H$ directly:
+
+```{python}
+#| echo: true
+from scipy import stats
+fe = PanelOLS.from_formula("invest ~ 1 + mvalue + kstock + EntityEffects", data=grunfeld).fit()
+re = RandomEffects.from_formula("invest ~ 1 + mvalue + kstock", data=grunfeld).fit()
+k = ["mvalue", "kstock"]
+d = fe.params[k] - re.params[k]
+V = fe.cov.loc[k, k] - re.cov.loc[k, k]
+H = float(d @ np.linalg.inv(V) @ d)
+print(f"H = {H:.2f},  p-value = {stats.chi2.sf(H, df=len(k)):.3f}")
+```
+
+::: {.fs6 .muted}
+Same as Stata's `hausman FE RE` without `sigmamore` (which uses the RE error variance for both models).
+:::
+:::
+
+::: {.fs7}
+- This test assumes homoskedasticity and no clustering. If these assumptions are violated, the standard Hausman test may be invalid.
+- In such cases, consider the robust (clustered) version of the test, with the `xtoverid` command.
+- Nevertheless, FE is often preferred in practice because it is consistent whether or not $\text{Cov}(c_i, X_{it}) = 0$.
+:::
+
+## Clustered Standard Errors: Why and How
+
+::: {.fs85}
+In panel data, observations within the same entity (firm, country, individual) are typically **not independent**. This violates a key OLS assumption:
+
+- **Heteroskedasticity**: error variance may differ across entities
+- **Serial correlation**: errors for the same entity are correlated over time
+:::
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+* Pooled OLS
+reg invest mvalue kstock, robust                      // heteroskedasticity-robust
+reg invest mvalue kstock, vce(cluster company)        // + serial correlation
+* FE and RE models (after xtreg, robust = cluster by panel)
+xtreg invest mvalue kstock, fe robust
+xtreg invest mvalue kstock, fe vce(cluster company)
+```
+
+### Python
+
+```{python}
+#| echo: true
+df = grunfeld.reset_index()
+ols_hc = smf.ols("invest ~ mvalue + kstock", data=df).fit(cov_type="HC1")
+ols_cl = smf.ols("invest ~ mvalue + kstock", data=df).fit(cov_type="cluster", cov_kwds={"groups": df["company"]})
+fe_iid = PanelOLS.from_formula("invest ~ 1 + mvalue + kstock + EntityEffects", data=grunfeld).fit()
+fe_cl = PanelOLS.from_formula("invest ~ 1 + mvalue + kstock + EntityEffects", data=grunfeld).fit(
+    cov_type="clustered", cluster_entity=True)
+ses = pd.DataFrame({"OLS robust": ols_hc.bse, "OLS cluster": ols_cl.bse,
+                    "FE default": fe_iid.std_errors, "FE cluster": fe_cl.std_errors})
+print(ses.loc[["mvalue", "kstock"]].round(4))
+```
+:::
+
+::: {.fs75}
+Point estimates remain the same; only standard errors and inference change.
+:::
+
+## How many clusters are enough?
+
+::: {.fs75}
+Cluster-robust standard errors rely on asymptotic theory as the number of clusters $G \to \infty$. With few clusters, standard errors may be biased downward and inference may be unreliable.
+:::
+
+```{python}
+#| output: asis
+fig, ax = plt.subplots(figsize=(11, 2.3))
+for a, b, c, t in [(0, 20, PINK, "G < 20: unreliable"), (20, 50, ORANGE, "20 ≤ G < 50:\nuse with caution"), (50, 160, PURPLE, "G ≥ 50: generally safe")]:
+    ax.add_patch(Rectangle((a, 0), b - a, 1, color=c, alpha=0.16, lw=0))
+    ax.text((a + b) / 2, 0.97, t, ha="center", va="top", fontsize=12.5, color=c, fontweight="bold")
+for g_, lab in [(10, "Grunfeld\n$G = 10$"), (140, "abdata\n$G = 140$")]:
+    ax.plot([g_], [0.5], "v", ms=13, color=NAVY)
+    ax.text(g_, 0.36, lab, ha="center", va="top", fontsize=11, color=NAVY)
+ax.set_xlim(0, 160); ax.set_ylim(0, 1); ax.set_yticks([]); ax.set_xticks([0, 20, 50, 100, 150])
+ax.set_xlabel("number of clusters $G$")
+ax.grid(False); ax.spines["left"].set_visible(False)
+fig.tight_layout()
+html_out(fig_html(fig, 190))
+```
+
+::: {.fs75}
+👉 *Grunfeld data:* **$G = 10$ firms** → inference is fragile. **With few clusters:** use the wild cluster bootstrap.
+:::
+
+```stata
+ssc install boottest    // wild cluster bootstrap
+xtreg invest mvalue kstock, fe
+boottest mvalue, cluster(company) reps(999)
+```
+
+## Multiple clustering dimensions
+
+`reghdfe` allows for multiple fixed effects and multi-way clustered standard errors in a computationally efficient way.
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+reghdfe invest mvalue kstock, absorb(company) vce(cluster company year)
+```
+
+### Python
+
+```{python}
+#| echo: true
+twoway_cl = PanelOLS.from_formula("invest ~ mvalue + kstock + EntityEffects", data=grunfeld).fit(
+    cov_type="clustered", cluster_entity=True, cluster_time=True)
+print(twoway_cl.summary.tables[1])
+```
+:::
+
+## Adding Time Fixed Effects: Two-Way Fixed Effects
+
+There may be common shocks affecting all entities in a given time period (e.g., economic crises, policy changes). To control for these, we include time fixed effects:
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+xtreg invest mvalue kstock i.year, fe robust
+testparm i.year        // testing for time fixed effects
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+       F(  9,     9) =    6.15
+            Prob > F =    0.0062
+""", hl=("Prob > F",), head="testparm i.year"))
+```
+
+### Python
+
+```{python}
+#| echo: true
+twfe = smf.ols("invest ~ mvalue + kstock + C(company) + C(year)", data=df).fit(
+    cov_type="cluster", cov_kwds={"groups": df["company"]})
+year_dummies = [p for p in twfe.params.index if p.startswith("C(year)")]
+ft = twfe.f_test(year_dummies)     # H0: all year effects = 0
+print(f"F({ft.df_num:.0f}, {ft.df_denom:.0f}) = {float(ft.fvalue):.2f},  Prob > F = {float(ft.pvalue):.4f}")
+```
+:::
+
+::: {.fs8}
+**Interpretation:** we reject the null that all year coefficients are zero ($p = 0.006$): the year effects are jointly significant, so time fixed effects are needed in this dataset.
+:::
+
+# 2. Dynamic Models {background-color="#3A4E50" .section-divider-centered}
+
+## Introduction to Dynamic Panel Data Models
+
+In this section, we see why lagged dependent variables break our usual toolkit and how GMM methods solve this problem.
+
+Following Arellano and Bond (1991), we estimate a dynamic labor demand model using the `abdata` dataset of UK firms from 1976 to 1984.
+
+**The model:**
+
+::: {.eq-box-wrap}
+::: {.eq-box}
+$$n_{it} = c_i + \rho\, n_{i,t-1} + X_{it}'\beta + \epsilon_{it}$$
+:::
+:::
+
+where:
+
+- $n_{it}$: log employment
+- $\rho$: **persistence parameter** (key!)
+- $c_i$: firm fixed effect
+- $X_{it}$: wages, capital, output in logs (current and lagged)
+
+# Ignoring the Dynamic Panel Structure {background-color="#3A4E50" .section-divider-centered}
+
+## Approach 1: Pooled OLS
+
+**Ignore the panel structure and estimate:**
+$$n_{it} = c_i + \rho\, n_{i,t-1} + X_{it}'\beta + u_{it}$$
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+reg n nL1 nL2 w wL1 k kL1 kL2 ys ysL1 ysL2 yr*, cluster(id)
+```
+
+### Python
+
+```{python}
+#| echo: true
+from linearmodels.panel import PooledOLS
+ab = pd.read_stata("../data/abdata.dta").astype({"id": int, "year": int}).set_index(["id", "year"])
+X = "nL1 + nL2 + w + wL1 + k + kL1 + kL2 + ys + ysL1 + ysL2 + yr1979 + yr1980 + yr1981 + yr1982 + yr1983 + yr1984"
+ols_dyn = PooledOLS.from_formula("n ~ 1 + " + X, data=ab).fit(cov_type="clustered", cluster_entity=True)
+print(f"rho_OLS = {ols_dyn.params['nL1']:.3f}  (se {ols_dyn.std_errors['nL1']:.3f})")
+```
+:::
+
+**Problem:** the composite error $u_{it} = c_i + \epsilon_{it}$ contains $c_i$ (productivity, management quality…)
+
+- If $c_i$ is correlated with $n_{i,t-1}$ → **OVB**
+- Typically: more productive firms → hire more → $\text{Cov}(n_{i,t-1}, c_i) > 0$
+- Result: $\hat{\rho}_{OLS}$ is **biased upward** ⬆️
+
+::: {.warn-box}
+$\hat{\rho} = 1.045$ (> 1!): not plausible for a stationary series!
+:::
+
+## Approach 2: Random Effects
+
+**Assume $\text{Cov}(c_i, X_{it}) = 0$:**
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+xtreg n nL1 nL2 w wL1 k kL1 kL2 ys ysL1 ysL2 yr*, re
+```
+
+### Python
+
+```{python}
+#| echo: true
+re_dyn = RandomEffects.from_formula("n ~ 1 + " + X, data=ab).fit(cov_type="clustered", cluster_entity=True)
+print(f"rho_RE = {re_dyn.params['nL1']:.3f}  (se {re_dyn.std_errors['nL1']:.3f})")
+```
+:::
+
+**Problem: same as OLS!** Even if $c_i$ were truly random (questionable!):
+
+- $n_{i,t-1}$ is mechanically correlated with $c_i$
+- Because $n_{i,t-1} = c_i + \rho\, n_{i,t-2} + \ldots$
+- The RE estimator is **inconsistent**
+
+::: {.warn-box}
+$\hat{\rho} = 1.045$: same as pooled OLS!
+:::
+
+## Approach 3: Fixed Effects (Within)
+
+**Demean to eliminate $c_i$:**
+$$n_{it} - \bar{n}_i = \rho(n_{i,t-1} - \bar{n}_i) + (X_{it} - \bar{X}_i)'\beta + (\epsilon_{it} - \bar{\epsilon}_i)$$
+
+::: {.panel-tabset}
+### Stata
+
+```stata
+xtreg n nL1 nL2 w wL1 k kL1 kL2 ys ysL1 ysL2 yr*, fe cluster(id)
+```
+
+### Python
+
+```{python}
+#| echo: true
+fe_dyn = PanelOLS.from_formula("n ~ 1 + " + X + " + EntityEffects", data=ab).fit(
+    cov_type="clustered", cluster_entity=True)
+print(f"rho_FE = {fe_dyn.params['nL1']:.3f}  (se {fe_dyn.std_errors['nL1']:.3f})")
+```
+:::
+
+::: {.fs85}
+**Problem: Nickell bias.** After demeaning:
+
+- $(n_{i,t-1} - \bar{n}_i)$ is correlated with $(\epsilon_{it} - \bar{\epsilon}_i)$
+- Why? Because $\bar{n}_i = \frac{1}{T}\sum_{s=1}^T n_{is}$ includes $n_{it}$, which contains $\epsilon_{it}$
+- Result: $\hat{\rho}_{FE} = 0.733$ is **biased downward** ⬇️
+:::
+
+$$\text{Nickell bias} \approx -\frac{1+\rho}{T-1} \approx -\frac{1+0.8}{9-1} \approx -0.225$$
+
+## Solution: Arellano–Bond and System GMM
+
+To address the **Nickell bias**, Arellano and Bond proposed a Generalized Method of Moments (GMM) estimator.
+
+::: {.fs85}
+1. **First-difference** to eliminate $c_i$:
+$$\Delta n_{it} = \rho\, \Delta n_{i,t-1} + \Delta X_{it}'\beta + \Delta \epsilon_{it}$$
+2. **Problem remains**: $\Delta n_{i,t-1}$ is correlated with $\Delta \epsilon_{it}$
+    - Because $\Delta n_{i,t-1} = n_{i,t-1} - n_{i,t-2}$ contains $\epsilon_{i,t-1}$
+    - And $\Delta \epsilon_{it} = \epsilon_{it} - \epsilon_{i,t-1}$ also contains $\epsilon_{i,t-1}$
+3. **Solution**: use **lags in levels** as instruments!
+$$E[n_{i,t-s} \cdot \Delta\epsilon_{it}] = 0 \quad \text{for } s \geq 2$$
+    - **Relevance**: $n_{i,t-2}$ is correlated with $\Delta n_{i,t-1}$ ✓
+    - **Exogeneity**: $n_{i,t-2}$ is **not** correlated with $\Delta\epsilon_{it} = \epsilon_{it} - \epsilon_{i,t-1}$ ✓
+:::
+
+## Why lags $\geq 2$ are valid instruments
+
+```{python}
+#| output: asis
+s = bse_anim.Steps("ab", figsize=(8.2, 3.5), margins=dict(left=0.2, right=0.99, top=0.86, bottom=0.04))
+ax = s.ax
+shocks = [r"$\varepsilon_{t-3}$", r"$\varepsilon_{t-2}$", r"$\varepsilon_{t-1}$", r"$\varepsilon_t$"]
+rows = [(r"$\Delta\varepsilon_{it}$", [0, 0, 1, 1], ORANGE),
+        (r"$\Delta n_{i,t-1}$", [1, 1, 1, 0], PURPLE),
+        (r"$n_{i,t-2}$", [1, 1, 0, 0], PINK)]
+ax.set_xlim(-0.5, 4.9); ax.set_ylim(2.6, -0.9); ax.axis("off")
+for j, sh in enumerate(shocks):
+    ax.text(j, -0.75, sh, ha="center", va="center", fontsize=15)
+arts = []
+for r, (lab, cells, col) in enumerate(rows):
+    a = [ax.text(-0.62, r, lab, ha="right", va="center", fontsize=16, color=col)]
+    for j, on in enumerate(cells):
+        a.append(ax.add_patch(FancyBboxPatch((j - 0.4, r - 0.33), 0.8, 0.66, boxstyle="round,pad=0.02",
+                                             facecolor=col if on else IVORY, alpha=0.85 if on else 1,
+                                             edgecolor=col, lw=1.5)))
+    arts.append(a)
+bad = [ax.add_patch(Rectangle((1.55, -0.45), 0.9, 1.9, fill=False, ec=RED, lw=3, ls="--")),
+       ax.text(3.6, 1.0, "✗ shares $\\varepsilon_{t-1}$", color=RED, fontsize=13, va="center", ha="left", fontweight="bold", **SYM)]
+good = [ax.text(3.6, 2.0, "✓ no overlap", color=GREEN, fontsize=13, va="center", ha="left", fontweight="bold", **SYM)]
+for a in arts[1] + arts[2] + bad + good: a.set_visible(False)
+s.snap()
+vis(arts[1] + bad); s.snap()
+vis(arts[2] + good); s.snap()
+anim_steps(s, [(0, "Which shocks does each term contain? $\\Delta\\varepsilon_{it}$ has $\\varepsilon_t$ and $\\varepsilon_{t-1}$."),
+               (1, "$\\Delta n_{i,t-1} = n_{i,t-1} - n_{i,t-2}$ contains $\\varepsilon_{t-1}$ ⇒ still <b>endogenous</b>."),
+               (2, "$n_{i,t-2}$ (and deeper lags) only contain shocks up to $t-2$ ⇒ <b>valid instruments</b>: $E[n_{i,t-s}\\,\\Delta\\varepsilon_{it}] = 0$ for $s \\geq 2$.")],
+           height=330, fig_w=56)
+```
+
+## Stata Implementation
+
+To implement Arellano–Bond in Stata, we use `xtabond2`:
+
+```stata
+xtabond2 n nL1 nL2 w wL1 k kL1 kL2 ys ysL1 ysL2 yr*, ///
+    gmm(L.(n w k), lag(2 .)) ///    treat as endogenous, lags 2+
+    iv(L(0/2).ys yr*) ///           treat as exogenous
+    noleveleq ///                   difference GMM only
+    robust ///                      robust standard errors
+    small                       //  small-sample correction
+```
+
+**Key options**
+
+- `gmm(L.(n w k), lag(2 .))`: use lags 2, 3, … as instruments
+- `iv(L(0/2).ys yr*)`: exogenous variables (standard instruments)
+- `noleveleq`: exclude the level equation (pure Difference GMM)
+
+::: {.fs6 .muted}
+Python: `statsmodels` and `linearmodels` do not implement Arellano–Bond, so this step is Stata only (the `pydynpd` package is an option outside our environment).
+:::
+
+## Results
+
+Comparing the estimates:
+
+| Variable | Pooled OLS | Random Effects | Fixed Effects | Arellano–Bond |
+|:---------|:----------:|:--------------:|:-------------:|:-------------:|
+| nL1      | 1.045***   | 1.045***       | 0.733***      | 0.821***      |
+
+::: {.fs8}
+1. $\hat{\rho}_{AB} = 0.821$ lies between FE (0.733) and OLS (1.045) ✓
+$$\hat{\rho}_{FE} < \hat{\rho}_{AB} < \hat{\rho}_{OLS,\,RE}$$
+2. Implies **strong employment persistence** (elasticity ≈ 0.82)
+3. AR(2) test: $p = 0.333$ → no second-order serial correlation ✓
+4. Hansen test: $p = 0.693$ → instruments are valid ✓
+:::
+
+::: {.key-box}
+<div class="box-title">Why AB is in the middle</div>
+
+- **Removes the upward bias**: first differences eliminate $c_i$
+- **Removes the downward bias**: instruments break the mechanical correlation
+:::
+
+## Results: AB lies between the biased estimators
+
+```{python}
+#| output: asis
+est = [("Fixed effects", 0.733, 0.060, ORANGE, "biased down (Nickell)"), ("Arellano–Bond", 0.821, 0.103, PURPLE, "consistent"),
+       ("Pooled OLS / RE", 1.045, 0.052, PINK, "biased up (omitted $c_i$)")]
+s = bse_anim.Steps("bracket", figsize=(10.5, 3.3), margins=dict(left=0.03, right=0.97, top=0.97, bottom=0.2))
+ax = s.ax
+ax.set_xlim(0.5, 1.35); ax.set_ylim(-0.6, 2.6); ax.set_yticks([]); ax.grid(axis="y", visible=False)
+ax.axvline(1, color="#999", lw=1, ls=":"); ax.text(0.995, -0.5, "unit root $\\rho = 1$", fontsize=11, color="#777", va="bottom", ha="right")
+ax.set_xlabel(r"estimate of $\rho$ (coefficient on $n_{i,t-1}$), with 95% CI")
+arts = []
+for k, (lab, b, se, c, why) in enumerate([est[2], est[0], est[1]]):
+    y = [2.0, 1.0, 0.0][k]
+    a = [ax.errorbar(b, y, xerr=1.96 * se, fmt="o", color=c, ms=11, lw=2.4, capsize=5)]
+    a.append(ax.text(b, y + 0.38, f"{lab}: {b:.3f}", ha="center", fontsize=13, color=c, fontweight="bold"))
+    a.append(ax.text(b + 1.96 * se + 0.01, y, why, va="center", fontsize=12, color=c))
+    arts.append(a)
+band = [ax.axvspan(0.733, 1.045, color=PINK_L, alpha=0.25)]
+def flat(a):
+    out = []
+    for x in a:
+        if hasattr(x, "lines"):           # ErrorbarContainer: (marker line, caps, bars)
+            out += [x.lines[0]] + list(x.lines[1]) + list(x.lines[2])
+        else:
+            out.append(x)
+    return out
+vis(flat(arts[2]) + band, False); s.snap()
+vis(flat(arts[2]) + band); s.snap()
+html_out(s.html(300)); plt.close(s.fig)
+```
+
+```{python}
+#| output: asis
+html_out(stata_win(r"""
+------------------------------------------------------
+    Variable |   OLS       RE        FE        AB     
+-------------+----------------------------------------
+         nL1 |   1.045     1.045     0.733     0.821  
+             |   0.052     0.052     0.060     0.103  
+         nL2 |  -0.077    -0.077    -0.139    -0.036  
+             |   0.049     0.049     0.078     0.131  
+------------------------------------------------------
+                                          Legend: b/se
+""", hl=("nL1 |",), head="estimates table OLS RE FE AB", size="xsmall"))
+```
